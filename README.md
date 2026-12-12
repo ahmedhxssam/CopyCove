@@ -4,6 +4,11 @@
 
 [Download for Mac](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove-macOS.zip) · [Releases and checksums](https://github.com/ahmedhxssam/CopyCove/releases) · [Build from source](#build-from-source) · [MIT license](LICENSE)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
+  <img width="786" src="docs/light.png" alt="CopyCove with recent clips on the left and a pinned note in the preview pane">
+</picture>
+
 ## Install
 
 Requires macOS 14 Sonoma or later. The universal build supports Apple silicon and Intel.
