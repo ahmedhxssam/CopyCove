@@ -38,7 +38,12 @@ final class InterfaceTests: XCTestCase {
         model.presentFixture(clips)
         XCTAssertEqual(model.current?.id, note.id)
         let frame = NSRect(x: 0, y: 0, width: 786, height: 492)
-        for (name, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+        let examples: [(String, ColorScheme, LibraryModel.Page)] = [
+            ("light", .light, .history), ("dark", .dark, .history),
+            ("welcome", .light, .welcome), ("settings", .light, .settings)
+        ]
+        for (name, scheme, page) in examples {
+            model.page = page
             let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

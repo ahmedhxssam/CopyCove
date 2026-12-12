@@ -3,6 +3,17 @@ import Combine
 import ServiceManagement
 import ApplicationServices
 
+/// Only the private serial queue may access the vault. Each operation completes
+/// before the next starts, including the shutdown barrier and disk deletion.
+private final class VaultQueue: @unchecked Sendable {
+    private let vault = Vault()
+    private let queue = DispatchQueue(label: "CopyCove.Vault", qos: .utility)
+
+    func async(_ operation: @escaping @Sendable (Vault) -> Void) {
+        queue.async { [self] in operation(vault) }
+    }
+}
+
 @MainActor
 final class LibraryModel: ObservableObject {
     enum Page { case welcome, history, settings }
@@ -60,8 +71,7 @@ final class LibraryModel: ObservableObject {
     var didCopy: ((Bool) -> Void)?
     var dismiss: (() -> Void)?
     private let defaults = UserDefaults.standard
-    private let vault = Vault()
-    private let io = DispatchQueue(label: "CopyCove.Vault", qos: .utility)
+    private let io = VaultQueue()
     @Published private(set) var deleting = false
     private var loadFailed = false
     private var diskVersion = 0
@@ -132,8 +142,7 @@ final class LibraryModel: ObservableObject {
 
     private func load() {
         loading = true
-        let store = vault
-        io.async {
+        io.async { store in
             let outcome = Result { try store.load() }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -165,8 +174,7 @@ final class LibraryModel: ObservableObject {
         diskVersion += 1
         let version = diskVersion
         let items = history.items
-        let store = vault
-        io.async {
+        io.async { store in
             let outcome = Result {
                 if removing { try store.delete() } else { try store.save(items) }
             }
@@ -192,11 +200,11 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func shutdown(_ done: @escaping () -> Void) {
+    func shutdown(_ done: @escaping @MainActor @Sendable () -> Void) {
         monitor.stop()
         shortcut.unregister()
         expiryTimer?.invalidate()
-        io.async { DispatchQueue.main.async { done() } }
+        io.async { _ in DispatchQueue.main.async { done() } }
     }
 
     func show(_ target: Page = .history) {

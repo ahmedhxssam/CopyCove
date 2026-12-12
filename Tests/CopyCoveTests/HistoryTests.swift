@@ -38,7 +38,8 @@ final class HistoryTests: XCTestCase {
     func testTitleAndSearchLeaveThePayloadUntouched() {
         let text = "   Café\n   menu   \n"
         let clip = Clip(kind: .text, text: text, source: "Notes")
-        XCTAssertEqual(clip.title, "Café menu")
+        XCTAssertEqual(clip.title, "Café")
+        XCTAssertEqual(Clip(kind: .text, text: "\n  \nTitle  here\nMore").title, "Title here")
         XCTAssertTrue(clip.matches(" NOTES  cafe\nmenu "))
         XCTAssertTrue(clip.matches(" \t  "))
         XCTAssertFalse(clip.matches("Notes lunch"))

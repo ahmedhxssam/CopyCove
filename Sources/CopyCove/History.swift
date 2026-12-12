@@ -36,8 +36,11 @@ struct Clip: Identifiable, Codable, Equatable {
         case .text, .link:
             // Bound the work even for a megabyte of whitespace or combining marks.
             let prefix = String(text.unicodeScalars.prefix(512))
-            let line = prefix.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            return line.isEmpty ? "Plain text" : String(line.prefix(180))
+            for rawLine in prefix.split(whereSeparator: { $0.isNewline }) {
+                let line = rawLine.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+                if !line.isEmpty { return String(line.prefix(180)) }
+            }
+            return "Plain text"
         case .image:
             guard let imageData else { return "Image" }
             let size = ByteCountFormatter.string(fromByteCount: Int64(imageData.count), countStyle: .file)

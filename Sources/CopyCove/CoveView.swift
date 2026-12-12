@@ -201,7 +201,7 @@ struct CoveView: View {
     private var rows: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 3) {
+                LazyVStack(spacing: 2) {
                     ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
                         ClipRow(item: item, index: index, model: model).id(item.id)
                     }
@@ -301,7 +301,12 @@ private struct ClipRow: View {
                             Text(item.source.isEmpty ? item.kind.rawValue.capitalized : item.source)
                                 .lineLimit(1)
                             Text("·")
-                            Text(item.date, style: .relative).lineLimit(1)
+                            TimelineView(.periodic(from: .now, by: 60)) { context in
+                                Text(context.date.timeIntervalSince(item.date) < 60
+                                     ? "Just now"
+                                     : item.date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
+                                    .lineLimit(1)
+                            }
                         }.font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
