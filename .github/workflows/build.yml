@@ -1,0 +1,78 @@
+name: Build CopyCove
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Release the current VERSION from the default branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    outputs:
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test on macOS
+        run: swift test
+      - name: Build and verify the universal app
+        run: |
+          bash scripts/package.sh
+          cd dist
+          shasum -a 256 -c CopyCove-macOS.zip.sha256
+          ditto -x -k CopyCove-macOS.zip unpacked
+          codesign --verify --strict unpacked/CopyCove.app
+          xcrun lipo unpacked/CopyCove.app/Contents/MacOS/CopyCove -verify_arch arm64 x86_64
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: CopyCove
+          path: |
+            dist/CopyCove-macOS.zip
+            dist/CopyCove-macOS.zip.sha256
+          if-no-files-found: error
+      - name: Detect a release
+        id: version
+        if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'push' || inputs.publish)
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- VERSION)
+            [[ "$changed" == VERSION ]] || exit 0
+          fi
+          echo "release=v$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: build
+    if: needs.build.outputs.release != '' && github.ref_type == 'branch' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        with:
+          name: CopyCove
+      - name: Publish the tested archive and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.release }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          sha256sum -c CopyCove-macOS.zip.sha256
+          gh release create "$TAG" CopyCove-macOS.zip CopyCove-macOS.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "CopyCove $TAG" \
+            --notes 'For macOS 14 or newer, on Apple silicon and Intel. Unzip CopyCove-macOS.zip, move CopyCove.app to Applications, and open it. This build is ad hoc signed and has no Apple notarization. See the README for verification, a local build option and first launch instructions.'

@@ -1,0 +1,456 @@
+import SwiftUI
+import ImageIO
+
+extension Color {
+    static let cove = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return dark ? NSColor(srgbRed: 0.34, green: 0.90, blue: 0.78, alpha: 1)
+                    : NSColor(srgbRed: 0, green: 0.42, blue: 0.40, alpha: 1)
+    })
+    static let ink = Color(nsColor: .labelColor)
+}
+
+extension ClipKind {
+    var icon: String {
+        switch self {
+        case .text: return "text.alignleft"
+        case .link: return "link"
+        case .image: return "photo"
+        case .files: return "folder"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .text: return .cove
+        case .link: return .blue
+        case .image: return .purple
+        case .files: return .orange
+        }
+    }
+}
+
+struct IconAction: View {
+    let symbol: String
+    let hint: String
+    let action: () -> Void
+    @State private var hover = false
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 28, height: 28)
+                .background(Color.primary.opacity(hover ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(hint)
+        .accessibilityLabel(hint)
+        .onHover { hover = $0 }
+    }
+}
+
+struct Keycap: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 11, weight: .medium, design: .rounded))
+            .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 19)
+            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.08)))
+    }
+}
+
+@MainActor
+struct CoveView: View {
+    @ObservedObject var model: LibraryModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack {
+            Group {
+                switch model.page {
+                case .welcome: WelcomeView(model: model)
+                case .settings: SettingsView(model: model)
+                case .history: picker
+                }
+            }
+            .disabled(model.confirmation != nil || model.showKeyboardHelp)
+            if model.showKeyboardHelp || model.confirmation != nil {
+                Color.black.opacity(0.26).onTapGesture { model.escape() }
+                DialogView(model: model)
+            }
+            if let message = model.message {
+                VStack {
+                    Spacer()
+                    Text(message).font(.callout.weight(.medium))
+                        .padding(.vertical, 9).padding(.horizontal, 16)
+                        .background(.regularMaterial, in: Capsule())
+                        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+                        .padding(.bottom, 58)
+                }.allowsHitTesting(false).transition(.opacity)
+            }
+        }
+        .tint(.cove)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78))
+        .background(.regularMaterial)
+        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.primary.opacity(0.13)))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: model.page)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: model.message)
+        .onChange(of: model.focusToken) { _, _ in refocus() }
+    }
+
+    private func refocus() {
+        DispatchQueue.main.async {
+            if model.page == .history { focused = true }
+        }
+    }
+
+    private var picker: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 11) {
+                Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(.secondary)
+                TextField("Search your clipboard", text: $model.search)
+                    .font(.system(size: 19)).textFieldStyle(.plain)
+                    .focused($focused).onAppear { refocus() }
+                    .autocorrectionDisabled(true)
+                    .accessibilityLabel("Search by content, app or file name")
+                if model.searching { ProgressView().controlSize(.small) }
+                if !model.search.isEmpty {
+                    IconAction(symbol: "xmark.circle.fill", hint: "Clear search") { model.search = ""; refocus() }
+                        .foregroundStyle(.secondary)
+                }
+                Button { model.paused.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(model.paused ? Color.orange : Color.cove).frame(width: 7, height: 7)
+                        Text(model.loading ? "Opening…" : (model.paused ? "Paused" : "Capture on")).font(.system(size: 12, weight: .medium))
+                    }
+                    .padding(.horizontal, 9).frame(height: 27)
+                    .background(.primary.opacity(0.05), in: Capsule())
+                }.buttonStyle(.plain).help(model.paused ? "Resume capture" : "Pause capture")
+                IconAction(symbol: "gearshape", hint: "Settings   ⌘,") { model.page = .settings }
+            }
+            .padding(.horizontal, 19).frame(height: 60)
+            Divider()
+            HStack(spacing: 4) {
+                ForEach(Scope.allCases, id: \.self) { scope in
+                    let selected = model.scope == scope
+                    Button {
+                        model.scope = scope
+                        refocus()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if scope == .pinned { Image(systemName: "pin.fill").font(.system(size: 10)) }
+                            Text(scope.rawValue)
+                        }
+                        .foregroundStyle(selected ? Color.cove : Color.secondary)
+                        .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background(Color.cove.opacity(selected ? 0.13 : 0), in: Capsule())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                }
+                Spacer()
+                Text("\(model.results.count) \(model.results.count == 1 ? "clip" : "clips")")
+                    .foregroundStyle(.secondary).font(.caption.monospacedDigit())
+            }.padding(.horizontal, 14).frame(height: 43)
+            if let issue = model.storageError {
+                warning(issue)
+            } else if !model.shortcutAvailable {
+                warning("Shortcut unavailable. Choose the alternate in Settings.")
+            } else if model.directPaste && !model.canPaste {
+                warning("Direct paste needs Accessibility. Press Return to copy, then ⌘V to paste.")
+            }
+            if model.loading {
+                ProgressView("Opening encrypted history…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.results.isEmpty {
+                empty
+            } else {
+                HStack(spacing: 0) {
+                    rows
+                    if let item = model.current ?? model.results.first {
+                        PreviewView(item: item, model: model)
+                            .frame(width: 312)
+                            .padding(.trailing, 12)
+                            .padding(.bottom, 10)
+                    }
+                }.frame(maxHeight: .infinity)
+            }
+            Divider()
+            footer
+        }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Button { model.page = .settings } label: {
+            HStack {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                Text(text).font(.caption)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption)
+            }.padding(.horizontal, 18).padding(.vertical, 6)
+                .background(.orange.opacity(0.09))
+        }.buttonStyle(.plain)
+    }
+
+    private var rows: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 3) {
+                    ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
+                        ClipRow(item: item, index: index, model: model).id(item.id)
+                    }
+                }.padding(.horizontal, 10).padding(.vertical, 2)
+            }
+            .scrollIndicators(.automatic)
+            .padding(.bottom, 8)
+            .onChange(of: model.selection.id) { _, id in
+                if let id { proxy.scrollTo(id) }
+            }
+            .onChange(of: model.focusToken) { _, _ in
+                if let id = model.selection.id { proxy.scrollTo(id, anchor: .top) }
+            }
+        }.frame(maxWidth: .infinity)
+    }
+
+    private var empty: some View {
+        let isEmpty = model.history.items.isEmpty
+        return VStack(spacing: 13) {
+            Image(systemName: isEmpty ? "square.on.square" : "magnifyingglass")
+                .font(.system(size: 32, weight: .light)).foregroundStyle(Color.cove)
+            Text(isEmpty ? (model.paused ? "Capture is paused" : "Ready for your first copy") : "No matching clips")
+                .font(.title3.weight(.semibold))
+            Text(isEmpty
+                 ? (model.paused ? "Resume capture to start saving new copies." :
+                    "Copy something with ⌘C. Press \(model.shortcutLabel) to find it here.")
+                 : "Try a different search or filter.")
+                .foregroundStyle(.secondary)
+            if !isEmpty {
+                Button("Show all clips") { model.scope = .all; model.search = ""; refocus() }
+            } else if model.paused {
+                Button("Resume capture") { model.paused = false }
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 7) {
+            IconAction(symbol: "keyboard", hint: "Keyboard shortcuts") { model.showKeyboardHelp = true }
+            Divider().frame(height: 14).padding(.horizontal, 4)
+            if model.selection.batch.isEmpty {
+                Keycap("↑↓")
+                Text("Navigate")
+                Keycap("⇧↩").padding(.leading, 8)
+                Text("Combine")
+                if !model.usePaste {
+                    Keycap("⌘V").padding(.leading, 8)
+                    Text("Paste after copying")
+                }
+            } else {
+                Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Color.cove)
+                Text("\(model.selection.batch.count) selected · Joined with new lines")
+                Button("Reset") { model.selection.resetBatch() }.buttonStyle(.link)
+            }
+            Spacer()
+            let count = model.selection.batch.count
+            Button { model.choose() } label: {
+                HStack(spacing: 10) {
+                    Text(count == 0 ? model.actionLabel : "\(model.actionLabel) \(count) clips")
+                    Image(systemName: "return").font(.caption.bold())
+                }
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(nsColor: .windowBackgroundColor))
+                .padding(.horizontal, 14).frame(height: 31)
+                .background(Color.cove, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .disabled((model.current == nil && count == 0) || model.searching || model.loading)
+        }.font(.system(size: 12)).foregroundStyle(.secondary)
+            .padding(.horizontal, 15).frame(height: 50)
+    }
+}
+
+@MainActor
+private struct ClipRow: View {
+    let item: Clip
+    let index: Int
+    @ObservedObject var model: LibraryModel
+    @State private var hovered = false
+    var selected: Bool { model.selection.id == item.id }
+    var rank: Int? { model.selection.batch.firstIndex(of: item.id).map { $0 + 1 } }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                model.selection.id = item.id
+                if NSEvent.modifierFlags.contains(.command) { model.toggleBatch(item) }
+                else if let event = NSApp.currentEvent,
+                        event.type == .leftMouseUp || event.type == .leftMouseDown,
+                        event.clickCount == 2 { model.choose(item) }
+            } label: {
+                HStack(spacing: 11) {
+                    leading
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(verbatim: item.title).font(.system(size: 13.5, weight: .medium))
+                            .lineLimit(1).truncationMode(.tail)
+                        HStack(spacing: 5) {
+                            Text(item.source.isEmpty ? item.kind.rawValue.capitalized : item.source)
+                                .lineLimit(1)
+                            Text("·")
+                            Text(item.date, style: .relative).lineLimit(1)
+                        }.font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            if hovered || item.pinned {
+                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin" : "Pin") {
+                    model.pin(item)
+                }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
+            } else if index < 9 {
+                Text("⌘\(index + 1)").font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.secondary).frame(width: 28)
+            }
+        }
+        .padding(.horizontal, 10).frame(height: 53)
+        .background(background, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cove.opacity(selected ? 0.25 : 0)))
+        .onHover { hovered = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .contextMenu {
+            Button("Copy") { model.choose(item, copyOnly: true) }
+            if model.usePaste { Button("Paste") { model.choose(item) } }
+            if item.kind == .text || item.kind == .link {
+                Button(rank == nil ? "Add to combination" : "Remove from combination") { model.toggleBatch(item) }
+            }
+            Button(item.pinned ? "Unpin" : "Pin") { model.pin(item) }
+            Divider()
+            Button("Delete from history", role: .destructive) { model.remove(item) }
+        }
+    }
+
+    private var background: Color {
+        if selected { return Color.cove.opacity(0.12) }
+        return .primary.opacity(hovered ? 0.05 : 0)
+    }
+
+    @ViewBuilder private var leading: some View {
+        if let rank {
+            Text("\(rank)").font(.headline.monospacedDigit())
+                .foregroundStyle(Color.cove).frame(width: 34, height: 34)
+                .background(Color.cove.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
+        } else if let data = item.imageData {
+            Thumbnail(data: data, size: 80).frame(width: 34, height: 34)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else {
+            Image(systemName: item.kind.icon).font(.system(size: 16, weight: .medium))
+                .foregroundStyle(item.kind.tint).frame(width: 34, height: 34)
+                .background(item.kind.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
+        }
+    }
+}
+
+@MainActor
+private struct PreviewView: View {
+    let item: Clip
+    @ObservedObject var model: LibraryModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 1) {
+                Text("PREVIEW").font(.system(size: 10.5, weight: .semibold)).tracking(1.2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if item.kind == .text || item.kind == .link {
+                    let included = model.selection.batch.contains(item.id)
+                    IconAction(symbol: included ? "checkmark.circle.fill" : "plus.circle",
+                               hint: included ? "Remove from combination" : "Add to combination   ⇧↩") {
+                        model.toggleBatch(item)
+                    }.foregroundStyle(included ? Color.cove : Color.secondary)
+                }
+                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin   ⌘P" : "Pin   ⌘P") {
+                    model.pin(item)
+                }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
+                IconAction(symbol: "trash", hint: "Delete from history   ⌘⌫") { model.remove(item) }
+                    .foregroundStyle(.secondary)
+            }
+            Group {
+                if let data = item.imageData {
+                    Thumbnail(data: data, size: 640)
+                } else {
+                    ScrollView {
+                        Text(verbatim: preview)
+                            .font(.system(size: 14)).lineSpacing(4)
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if item.text.utf8.count > 16_384 || (item.kind == .files && item.paths.joined(separator: "\n\n").count > 16_384) {
+                            Text("Preview shortened. Copy includes the full item.").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .id(item.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Divider()
+            HStack {
+                Label(item.kind.rawValue.capitalized, systemImage: item.kind.icon)
+                    .foregroundStyle(item.kind.tint)
+                Spacer()
+                Text(details).lineLimit(1)
+            }
+            HStack {
+                Text(item.source.isEmpty ? "Clipboard" : item.source).lineLimit(1)
+                Spacer()
+                Text(item.date.formatted(date: .abbreviated, time: .shortened)).lineLimit(1)
+            }.foregroundStyle(.secondary)
+        }.font(.system(size: 11.5))
+            .padding(.horizontal, 15).padding(.top, 9).padding(.bottom, 14)
+            .background(.background.opacity(0.64), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.09)))
+    }
+
+    private var preview: String {
+        if item.kind == .files { return String(item.paths.joined(separator: "\n\n").prefix(16_384)) }
+        return String(decoding: item.text.utf8.prefix(16_384), as: UTF8.self)
+    }
+
+    private var details: String {
+        if item.kind == .files { return "\(item.paths.count) file reference\(item.paths.count == 1 ? "" : "s")" }
+        if item.kind == .link, let host = URL(string: item.text)?.host { return host }
+        let count = item.imageData?.count ?? item.text.utf8.count
+        return ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
+    }
+}
+
+private struct Thumbnail: View {
+    let data: Data
+    let size: Int
+    @State private var image: CGImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(decorative: image, scale: 1).resizable().scaledToFit()
+            } else {
+                Image(systemName: "photo").foregroundStyle(.secondary)
+            }
+        }.task {
+            let sourceData = data
+            let side = size
+            let decoded = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: side,
+                    kCGImageSourceShouldCacheImmediately: true
+                ]
+                guard let source = CGImageSourceCreateWithData(sourceData as CFData, nil) else { return nil }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            }.value
+            if !Task.isCancelled { image = decoded }
+        }
+    }
+}

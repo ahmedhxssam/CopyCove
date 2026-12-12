@@ -1,0 +1,345 @@
+import AppKit
+import Combine
+import ServiceManagement
+import ApplicationServices
+
+@MainActor
+final class LibraryModel: ObservableObject {
+    enum Page { case welcome, history, settings }
+    enum Confirmation { case all, unpinned, disableStorage }
+
+    @Published var page: Page = .history
+    @Published var search = "" { didSet { if search != oldValue { filter(reset: true) } } }
+    @Published var scope: Scope = .all { didSet { if scope != oldValue { filter(reset: true) } } }
+    @Published var selection = Selection()
+    @Published private(set) var results: [Clip] = []
+    @Published private(set) var history = History()
+    @Published private(set) var searching = false
+    @Published private(set) var loading = false
+    @Published private(set) var storageError: String?
+    @Published var message: String?
+    @Published var confirmation: Confirmation?
+    @Published var shortcutAvailable = true
+    @Published var loginEnabled = false
+    @Published var canPaste = false
+    @Published var directPaste = false {
+        didSet { defaults.set(directPaste, forKey: "directPaste") }
+    }
+    @Published var alternate = false {
+        didSet {
+            defaults.set(alternate, forKey: "alternate")
+            registerShortcut()
+        }
+    }
+    @Published var paused = false {
+        didSet {
+            monitor.paused = paused
+            defaults.set(paused, forKey: "paused")
+            statusChanged?()
+        }
+    }
+    @Published var excluded: [String] = [] {
+        didSet {
+            defaults.set(excluded, forKey: "excluded")
+            monitor.excludedBundleIDs = Set(excluded)
+        }
+    }
+    @Published var limit = 200 {
+        didSet { defaults.set(limit, forKey: "limit"); prune() }
+    }
+    @Published var days = 7 {
+        didSet { defaults.set(days, forKey: "days"); prune() }
+    }
+    @Published private(set) var persist = true
+    @Published var showKeyboardHelp = false
+    @Published var focusToken = 0
+
+    let monitor = PasteboardMonitor()
+    let shortcut = GlobalShortcut()
+    var statusChanged: (() -> Void)?
+    var didCopy: ((Bool) -> Void)?
+    var dismiss: (() -> Void)?
+    private let defaults = UserDefaults.standard
+    private let vault = Vault()
+    private let io = DispatchQueue(label: "CopyCove.Vault", qos: .utility)
+    @Published private(set) var deleting = false
+    private var loadFailed = false
+    private var diskVersion = 0
+    private var searchTask: Task<Void, Never>?
+    private var messageTask: Task<Void, Never>?
+    private var expiryTimer: Timer?
+
+    var current: Clip? { results.first { $0.id == selection.id } }
+    var shortcutLabel: String { alternate ? "⌃⌥V" : "⇧⌘V" }
+    var usePaste: Bool { directPaste && canPaste }
+    var actionLabel: String { usePaste ? "Paste" : "Copy" }
+    var firstRun: Bool { !defaults.bool(forKey: "welcomed") }
+
+    init() {
+        defaults.register(defaults: ["limit": 200, "days": 7, "persist": true])
+        limit = defaults.integer(forKey: "limit")
+        days = defaults.integer(forKey: "days")
+        persist = defaults.bool(forKey: "persist")
+        directPaste = defaults.bool(forKey: "directPaste")
+        alternate = defaults.bool(forKey: "alternate")
+        paused = defaults.bool(forKey: "paused")
+        excluded = defaults.stringArray(forKey: "excluded") ?? []
+        page = firstRun ? .welcome : .history
+        monitor.excludedBundleIDs = Set(excluded)
+        monitor.paused = paused
+        monitor.onClip = { [weak self] clip in self?.receive(clip) }
+    }
+
+    func launch() {
+        registerShortcut()
+        if !firstRun { start() }
+    }
+
+    func registerShortcut() {
+        shortcutAvailable = shortcut.register(alternate: alternate)
+        statusChanged?()
+    }
+
+    func welcome(save: Bool) {
+        defaults.set(true, forKey: "welcomed")
+        defaults.set(save, forKey: "persist")
+        persist = save
+        page = .history
+        start()
+    }
+
+    private func start() {
+        if persist { load() } else { startMonitoring() }
+        expiryTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            DispatchQueue.main.async { [weak self] in self?.prune() }
+        }
+    }
+
+    private func startMonitoring() {
+        monitor.start()
+        statusChanged?()
+        focusToken += 1
+    }
+
+    private func load() {
+        loading = true
+        let store = vault
+        io.async {
+            let outcome = Result { try store.load() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                loading = false
+                switch outcome {
+                case .success(let clips):
+                    history = History(items: clips)
+                    prune()
+                    filter(reset: true)
+                case .failure:
+                    loadFailed = true
+                    storageError = "Saved clips are locked or unreadable. Using memory only. Reopen CopyCove to retry."
+                }
+                startMonitoring()
+            }
+        }
+    }
+
+    func enableStorage() {
+        guard !loadFailed, !loading else { return }
+        persist = true
+        defaults.set(true, forKey: "persist")
+        save()
+    }
+
+    private func save(removing: Bool = false) {
+        guard !loading, !deleting, removing || (persist && !loadFailed) else { return }
+        if removing { deleting = true }
+        diskVersion += 1
+        let version = diskVersion
+        let items = history.items
+        let store = vault
+        io.async {
+            let outcome = Result {
+                if removing { try store.delete() } else { try store.save(items) }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, version == diskVersion else { return }
+                if removing { deleting = false }
+                switch outcome {
+                case .success:
+                    storageError = nil
+                    if removing {
+                        loadFailed = false
+                        persist = false
+                        defaults.set(false, forKey: "persist")
+                        notice("Saved history removed. New clips stay in memory.")
+                    }
+                case .failure:
+                    storageError = removing
+                        ? "Couldn’t remove saved clips. Check access, then try again."
+                        : "Couldn’t save changes. Older clips may remain on disk. Check Keychain and disk access."
+                }
+                statusChanged?()
+            }
+        }
+    }
+
+    func shutdown(_ done: @escaping () -> Void) {
+        monitor.stop()
+        shortcut.unregister()
+        expiryTimer?.invalidate()
+        io.async { DispatchQueue.main.async { done() } }
+    }
+
+    func show(_ target: Page = .history) {
+        if !firstRun && !loading { monitor.poll(); prune() }
+        page = firstRun ? .welcome : target
+        refreshPermissions()
+        selection = Selection()
+        search = ""
+        scope = .all
+        filter(reset: true)
+        focusToken += 1
+    }
+
+    func didHide() {
+        confirmation = nil
+        showKeyboardHelp = false
+        selection = Selection()
+        message = nil
+        search = ""
+        scope = .all
+    }
+
+    func refreshPermissions() {
+        canPaste = AXIsProcessTrusted()
+        loginEnabled = SMAppService.mainApp.status == .enabled
+    }
+
+    func requestPaste() {
+        directPaste = true
+        let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        canPaste = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        if !canPaste { notice("Grant Accessibility, then reopen CopyCove.") }
+    }
+
+    func changeLogin(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() }
+            else { try SMAppService.mainApp.unregister() }
+            if SMAppService.mainApp.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        } catch {
+            notice("Check Login Items in System Settings.")
+        }
+        refreshPermissions()
+    }
+
+    func notice(_ text: String) {
+        messageTask?.cancel()
+        message = text
+        messageTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled { self?.message = nil }
+        }
+    }
+
+    private func receive(_ item: Clip) {
+        history.insert(item)
+        changed()
+    }
+
+    private func prune() {
+        let before = history.items.map(\.id)
+        history.trim(limit: limit, days: days)
+        if before != history.items.map(\.id) { filter(); save() }
+    }
+
+    private func changed() {
+        history.trim(limit: limit, days: days)
+        filter()
+        save()
+    }
+
+    func pin(_ item: Clip) {
+        guard item.pinned || history.canPin(item.id) else {
+            notice("Pins are limited to 25 items and 25 MiB.")
+            return
+        }
+        history.togglePin(item.id)
+        changed()
+    }
+
+    func remove(_ item: Clip) {
+        if selection.id == item.id {
+            let position = results.firstIndex(where: { $0.id == item.id }) ?? 0
+            selection.move(position + 1 < results.count ? 1 : -1, in: results)
+        }
+        history.remove(item.id)
+        changed()
+    }
+
+    func confirm() {
+        guard let choice = confirmation, !loading else { return }
+        confirmation = nil
+        switch choice {
+        case .all, .unpinned:
+            history.clear(keepingPinned: choice == .unpinned)
+            changed()
+        case .disableStorage:
+            save(removing: true)
+        }
+    }
+
+    func toggleBatch(_ item: Clip) {
+        guard item.kind == .text || item.kind == .link else {
+            notice("Combine text and links only.")
+            return
+        }
+        selection.toggle(item)
+    }
+
+    func choose(_ clip: Clip? = nil, copyOnly: Bool = false) {
+        guard !searching, !loading else { return }
+        let item = clip ?? (selection.batch.isEmpty ? current : selection.combined(in: history.items))
+        guard let item else { return }
+        monitor.poll()
+        guard monitor.write(item) else { notice("Couldn’t copy. Check that the file still exists."); return }
+        didCopy?(usePaste && !copyOnly)
+    }
+
+    private func filter(reset: Bool = false) {
+        searchTask?.cancel()
+        let candidates = history.items.filter { scope.contains($0) }
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        if reset { selection.id = nil }
+        if query.isEmpty {
+            display(candidates)
+        } else {
+            searching = true
+            searchTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 55_000_000)
+                guard !Task.isCancelled else { return }
+                let matches = await Task.detached(priority: .userInitiated) {
+                    candidates.filter { $0.matches(query) }
+                }.value
+                if !Task.isCancelled { self?.display(matches) }
+            }
+        }
+    }
+
+    private func display(_ rows: [Clip]) {
+        results = rows
+        selection.reconcile(with: rows, all: history.items)
+        searching = false
+    }
+
+    func escape() {
+        if confirmation != nil { confirmation = nil }
+        else if showKeyboardHelp { showKeyboardHelp = false }
+        else if page == .settings { page = .history; focusToken += 1 }
+        else if !selection.batch.isEmpty { selection.resetBatch() }
+        else if !search.isEmpty { search = "" }
+        else { dismiss?() }
+    }
+}
