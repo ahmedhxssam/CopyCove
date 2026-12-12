@@ -27,6 +27,14 @@ jobs:
           persist-credentials: false
       - name: Test on macOS
         run: swift test
+        env:
+          COPYCOVE_RENDER_FIXTURES: "1"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: Interface
+          path: .build/previews/*.png
+          include-hidden-files: true
+          if-no-files-found: error
       - name: Build and verify the universal app
         run: |
           bash scripts/package.sh

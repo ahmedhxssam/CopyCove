@@ -1,0 +1,67 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import XCTest
+@testable import CopyCove
+
+/// Render only our own offscreen view with made-up data. No screen capture,
+/// general clipboard reads, Accessibility grants or login items are needed.
+final class InterfaceTests: XCTestCase {
+    @MainActor
+    func testPickerRendersInBothAppearances() throws {
+        guard ProcessInfo.processInfo.environment["COPYCOVE_RENDER_FIXTURES"] == "1" else {
+            throw XCTSkip("Set COPYCOVE_RENDER_FIXTURES=1 to render sample windows on a Mac.")
+        }
+        _ = NSApplication.shared
+        let output = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".build/previews", isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let now = Date()
+        var note = Clip(kind: .text,
+                        text: "Saturday in San Francisco\n\n9:00   Ferry Building farmers market\n11:30   Walk to Pier 39\n13:00   Lunch in North Beach\n16:00   Coffee at the park",
+                        source: "Notes", date: now.addingTimeInterval(-60))
+        note.pinned = true
+        let clips = [
+            note,
+            Clip(kind: .link, text: "https://www.ferrybuildingmarketplace.com", source: "Safari",
+                 date: now.addingTimeInterval(-240)),
+            Clip(kind: .files, paths: ["/Example/Weekend itinerary.pdf"], source: "Finder",
+                 date: now.addingTimeInterval(-780)),
+            Clip(kind: .text, text: "Meet at the clock tower by 9.", source: "Messages",
+                 date: now.addingTimeInterval(-1080)),
+            Clip(kind: .text, text: "Bring the camera and an extra battery", source: "Reminders",
+                 date: now.addingTimeInterval(-1860)),
+            Clip(kind: .link, text: "https://www.sftravel.com", source: "Safari",
+                 date: now.addingTimeInterval(-3600))
+        ]
+        let model = LibraryModel()
+        model.presentFixture(clips)
+        XCTAssertEqual(model.current?.id, note.id)
+        let frame = NSRect(x: 0, y: 0, width: 786, height: 492)
+        for (name, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+            let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let root = NSHostingView(rootView: CoveView(model: model).environment(\.colorScheme, scheme))
+            root.sizingOptions = []
+            window.contentView = root
+            window.setContentSize(frame.size)
+            window.alphaValue = 0
+            window.orderFront(nil)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+            root.layoutSubtreeIfNeeded()
+            root.displayIfNeeded()
+            let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: frame))
+            root.cacheDisplay(in: frame, to: bitmap)
+            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+            XCTAssertGreaterThan(png.count, 8000)
+            try png.write(to: output.appendingPathComponent("\(name).png"))
+            window.orderOut(nil)
+            window.close()
+        }
+    }
+}
+#endif

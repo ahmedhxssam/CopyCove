@@ -90,6 +90,15 @@ final class LibraryModel: ObservableObject {
         monitor.onClip = { [weak self] clip in self?.receive(clip) }
     }
 
+    #if DEBUG
+    // A fixture never starts the monitor, registers the hotkey, or touches the vault.
+    func presentFixture(_ clips: [Clip]) {
+        page = .history
+        history = History(items: clips)
+        display(clips)
+    }
+    #endif
+
     func launch() {
         registerShortcut()
         if !firstRun { start() }
