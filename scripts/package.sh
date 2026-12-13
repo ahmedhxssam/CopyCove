@@ -85,3 +85,16 @@ ditto -c -k --keepParent "$app" "$stage/$name.zip"
 )
 mv "$stage/$name.zip" "$stage/$name.zip.sha256" dist/
 echo "Built dist/$name.zip"
+
+# Give Finder users a drag-to-Applications install, from the same verified app.
+if [[ "$name" == CopyCove-macOS ]]; then
+    mkdir "$stage/volume"
+    ditto "$app" "$stage/volume/CopyCove.app"
+    ln -s /Applications "$stage/volume/Applications"
+    hdiutil create -volname CopyCove -format UDZO -fs HFS+ \
+        -srcfolder "$stage/volume" "$stage/CopyCove.dmg"
+    hdiutil verify "$stage/CopyCove.dmg"
+    (cd "$stage" && shasum -a 256 CopyCove.dmg > CopyCove.dmg.sha256)
+    mv "$stage/CopyCove.dmg" "$stage/CopyCove.dmg.sha256" dist/
+    echo "Built dist/CopyCove.dmg"
+fi

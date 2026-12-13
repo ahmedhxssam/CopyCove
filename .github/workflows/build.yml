@@ -43,6 +43,16 @@ jobs:
           ditto -x -k CopyCove-macOS.zip unpacked
           codesign --verify --strict unpacked/CopyCove.app
           xcrun lipo unpacked/CopyCove.app/Contents/MacOS/CopyCove -verify_arch arm64 x86_64
+      - name: Verify the disk image and compare its app with the ZIP
+        run: |
+          cd dist
+          shasum -a 256 -c CopyCove.dmg.sha256
+          mount="$(mktemp -d "$RUNNER_TEMP/CopyCove.XXXXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" CopyCove.dmg
+          trap 'hdiutil detach "$mount"' EXIT
+          [[ "$(readlink "$mount/Applications")" == /Applications ]]
+          codesign --verify --strict "$mount/CopyCove.app"
+          diff -r unpacked/CopyCove.app "$mount/CopyCove.app"
       - name: Check installer failures, a local install and an update
         run: |
           bash scripts/test-install.sh
@@ -63,6 +73,8 @@ jobs:
           path: |
             dist/CopyCove-macOS.zip
             dist/CopyCove-macOS.zip.sha256
+            dist/CopyCove.dmg
+            dist/CopyCove.dmg.sha256
           if-no-files-found: error
       - name: Detect a release
         id: version
@@ -89,35 +101,42 @@ jobs:
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: CopyCove
-      - name: Check the release archive
-        run: sha256sum -c CopyCove-macOS.zip.sha256
-      - name: Attest the tested archive
+      - name: Check the release files
+        run: sha256sum -c CopyCove-macOS.zip.sha256 CopyCove.dmg.sha256
+      - name: Attest the tested downloads
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: CopyCove-macOS.zip
-      - name: Publish the tested archive and checksum
+          subject-path: |
+            CopyCove-macOS.zip
+            CopyCove.dmg
+          create-storage-record: false
+      - name: Publish the tested downloads and checksums
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.release }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          digest=$(sha256sum CopyCove-macOS.zip | cut -d' ' -f1)
+          hashes=$(sha256sum CopyCove.dmg CopyCove-macOS.zip)
           cat > notes.md <<EOF
-          **[Install CopyCove](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)** on macOS 14 or newer. The ZIP works on Apple silicon and Intel.
+          **[Install CopyCove](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)** on macOS 14 or newer. For Apple silicon or Intel, download **CopyCove.dmg**, then drag **CopyCove** to **Applications**. The ZIP contains the same app.
+
+          **Multi-paste** · Open with **⇧⌘V**, select with **⇧↩**, and press **⌘J** for separators or **⌥↩** for a queue. Press **⌘/** for all shortcuts.
 
           This build is ad hoc signed and has no Apple notarization. Verify it before opening. You can also build locally from the tag \`$TAG\`.
 
-          **SHA-256** for \`CopyCove-macOS.zip\`
+          **SHA-256**
 
-          \`$digest\`
+          \`\`\`
+          $hashes
+          \`\`\`
 
-          Check the build origin with GitHub CLI from the folder containing the original ZIP.
+          Check the build origin with GitHub CLI from the folder containing the download. For the ZIP, substitute its filename.
 
           \`\`\`sh
-          gh attestation verify CopyCove-macOS.zip -R $GITHUB_REPOSITORY --source-digest $GITHUB_SHA
+          gh attestation verify CopyCove.dmg -R $GITHUB_REPOSITORY --source-digest $GITHUB_SHA
           \`\`\`
           EOF
-          gh release create "$TAG" CopyCove-macOS.zip CopyCove-macOS.zip.sha256 \
+          gh release create "$TAG" CopyCove.dmg CopyCove.dmg.sha256 CopyCove-macOS.zip CopyCove-macOS.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CopyCove $TAG" \
             --notes-file notes.md
