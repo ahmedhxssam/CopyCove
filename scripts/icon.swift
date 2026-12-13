@@ -26,8 +26,9 @@ func render(_ side: Int) -> Data {
     }
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
-    shadow.shadowOffset = NSSize(width: 0, height: -14)
-    shadow.shadowBlurRadius = 20
+    // NSShadow uses device units, independent of the scaled drawing context.
+    shadow.shadowOffset = NSSize(width: 0, height: -14 * scale)
+    shadow.shadowBlurRadius = 25 * scale
     shadow.shadowColor = paint(0x071c3a, 0.32)
     shadow.set()
     let base = tile(92, 92, 840, 197)

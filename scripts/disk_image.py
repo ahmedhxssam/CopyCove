@@ -28,7 +28,8 @@ def build(stage):
         "format": "UDZO", "filesystem": "HFS+", "size": "48M",
         "files": [str(app)],
         "symlinks": {"Applications": "/Applications"},
-        "hide_extensions": [app.name],
+        # Let Finder choose the label. Forcing a hidden extension adds
+        # FinderInfo to the signed app, which breaks strict verification.
         "icon": str(app / "Contents/Resources/CopyCove.icns"),
         "background": str(stage / "Cove.png"),
         "window_rect": ((180, 120), (WIDTH, HEIGHT)),
@@ -48,6 +49,7 @@ def verify(volume, preview):
 
     require(os.readlink(volume / "Applications") == "/Applications", "Wrong drag target")
     require((volume / "CopyCove.app/Contents/MacOS/CopyCove").is_file(), "App is missing")
+    subprocess.run(["codesign", "--verify", "--strict", volume / "CopyCove.app"], check=True)
     bg = volume / ".background.tiff"
     with DSStore.open(str(volume / ".DS_Store"), "r") as store:
         window, icons = store["."]["bwsp"], store["."]["icvp"]

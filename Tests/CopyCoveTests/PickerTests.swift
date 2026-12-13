@@ -42,6 +42,35 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testIndicatorPreferenceSurvivesRelaunchAndDoesNotClearTheQueue() throws {
+        let suite = "CopyCoveTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(false, forKey: "persist")
+        defaults.set(true, forKey: "welcomed")
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let monitor = PasteboardMonitor(pasteboard: board) { ("Test", nil) }
+        let model = LibraryModel(monitor: monitor, defaults: defaults, queueShortcut: TestBinding())
+        XCTAssertTrue(model.showQueueIndicator)
+        let clips = [Clip(kind: .text, text: "A"), Clip(kind: .text, text: "B")]
+        model.presentFixture(clips)
+        for clip in clips { model.toggleBatch(clip) }
+        model.startQueue(copyOnly: true)
+        XCTAssertEqual(model.queue.count, 1)
+        var refreshed = false
+        model.statusChanged = { refreshed = true }
+        model.showQueueIndicator = false
+        XCTAssertTrue(refreshed)
+        XCTAssertTrue(model.useNext())
+        XCTAssertEqual(board.string(forType: .string), "B")
+        let reopened = LibraryModel(monitor: monitor, defaults: defaults, queueShortcut: TestBinding())
+        XCTAssertFalse(reopened.showQueueIndicator)
+    }
+
+    @MainActor
     func testCombinedCopySurvivesFilterAndPreservesWhitespace() throws {
         try exercise { model, board, binding, clips in
             model.toggleBatch(clips[0], advance: true)
