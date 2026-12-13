@@ -88,12 +88,26 @@ echo "Built dist/$name.zip"
 
 # Give Finder users a drag-to-Applications install, from the same verified app.
 if [[ "$name" == CopyCove-macOS ]]; then
-    mkdir "$stage/volume"
-    ditto "$app" "$stage/volume/CopyCove.app"
-    ln -s /Applications "$stage/volume/Applications"
-    hdiutil create -volname CopyCove -format UDZO -fs HFS+ \
-        -srcfolder "$stage/volume" "$stage/CopyCove.dmg"
+    # Packaging tools only. Normal local builds above stay offline.
+    python="${COPYCOVE_DMG_PYTHON:-}"
+    if [[ -z "$python" ]]; then
+        python3 -m venv "$stage/packaging"
+        python="$stage/packaging/bin/python"
+        "$python" -m pip install --disable-pip-version-check --only-binary=:all: \
+            --require-hashes -r scripts/dmg-requirements.txt
+    fi
+    "$python" scripts/disk_image.py build "$stage"
     hdiutil verify "$stage/CopyCove.dmg"
+    # Use a mountpoint outside the staging tree so cleanup can never
+    # traverse a mounted volume if the disk fails to detach.
+    (
+        mount=$(mktemp -d "${TMPDIR:-/tmp}/CopyCove.XXXXXXXX")
+        trap 'rmdir "$mount" 2>/dev/null || true' EXIT
+        hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$stage/CopyCove.dmg"
+        trap 'hdiutil detach "$mount"; rmdir "$mount" 2>/dev/null || true' EXIT
+        "$python" scripts/disk_image.py verify "$mount" "$stage/Install-CopyCove.png"
+    )
+    mv "$stage/Install-CopyCove.png" dist/
     (cd "$stage" && shasum -a 256 CopyCove.dmg > CopyCove.dmg.sha256)
     mv "$stage/CopyCove.dmg" "$stage/CopyCove.dmg.sha256" dist/
     echo "Built dist/CopyCove.dmg"

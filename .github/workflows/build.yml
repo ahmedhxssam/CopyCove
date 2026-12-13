@@ -43,6 +43,12 @@ jobs:
           ditto -x -k CopyCove-macOS.zip unpacked
           codesign --verify --strict unpacked/CopyCove.app
           xcrun lipo unpacked/CopyCove.app/Contents/MacOS/CopyCove -verify_arch arm64 x86_64
+      - name: Save the installer layout preview
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: Installer
+          path: dist/Install-CopyCove.png
+          if-no-files-found: error
       - name: Verify the disk image and compare its app with the ZIP
         run: |
           cd dist
