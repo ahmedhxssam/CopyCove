@@ -126,9 +126,11 @@ jobs:
           cat > notes.md <<EOF
           **[Install CopyCove](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)** on macOS 14 or newer. For Apple silicon or Intel, download **CopyCove.dmg**, then drag **CopyCove** to **Applications**. The ZIP contains the same app.
 
-          **Multi-paste** · Open with **⇧⌘V**, select with **⇧↩**, and press **⌘J** for separators or **⌥↩** for a queue. Press **⌘/** for all shortcuts.
-
           This build is ad hoc signed and has no Apple notarization. Verify it before opening. You can also build locally from the tag \`$TAG\`.
+
+          ![Drag CopyCove to Applications](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/installer.png)
+
+          **Multi-paste** · Open with **⇧⌘V**, select with **⇧↩**, and press **⌘J** for separators or **⌥↩** for a queue. The floating indicator shows how many clips are left and which keys to press next. Press **⌘/** for [all shortcuts](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#keyboard-shortcuts).
 
           **SHA-256**
 

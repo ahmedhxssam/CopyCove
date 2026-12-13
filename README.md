@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/batch-dark.png">
-  <img width="786" src="docs/batch.png" alt="Three clips selected in reverse copy order with a live comma-separated preview of Ferry Building, Pier 39, North Beach">
+  <img width="722" src="docs/batch.png" alt="Three clips selected in reverse copy order with a live comma-separated preview of Ferry Building, Pier 39, North Beach">
 </picture>
 
 ## Install
@@ -15,9 +15,13 @@
 
 1. Download [CopyCove.dmg](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg) from the [official release](https://github.com/ahmedhxssam/CopyCove/releases/latest). Quit any running copy before updating.
 2. Verify the original download. In Terminal, run `shasum -a 256 ~/Downloads/CopyCove.dmg` and compare the full result's hash with **CopyCove.dmg** on the release page. Stop if it differs. GitHub CLI users can also verify [build provenance](#verify-the-build).
-3. Open the disk image, drag **CopyCove** to **Applications**, eject the image and open the app from Applications. The [ZIP](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove-macOS.zip) contains the same app if you prefer to extract it yourself.
+3. Open the disk image. In Finder, drag **CopyCove** onto the **Applications** folder. Eject the image and open CopyCove from Applications. The [ZIP](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove-macOS.zip) contains the same app.
 4. If macOS says the developer can't be verified, only proceed if you trust the source and have verified the download. After the first attempt, go to **System Settings → Privacy & Security → Open Anyway** for CopyCove and confirm. Follow [Apple’s guidance](https://support.apple.com/en-us/102445). Stop for damage or malware warnings.
 5. Choose whether to keep encrypted history, then select **Start CopyCove**. Capture starts with your next copy. If macOS asks for clipboard access, only grant it if you want to save copies.
+
+<img width="660" src="docs/installer.png" alt="CopyCove disk image layout from v1.2.0. Drag the app on the left to the Applications folder on the right.">
+
+The illustrated Finder window comes with v1.2.0. Earlier images use the same drag gesture. If Finder doesn't open a window, select **CopyCove** under **Locations** in the Finder sidebar.
 
 ### Verify the build
 
@@ -38,7 +42,11 @@ This verifies the file's origin in the project workflow. Apple notarization is a
 
 **Separate fields.** Select clips in field order. Press **⌥↩** to copy the first one immediately, then **⌘V** to paste it. Move to the next field, press **⌃⇧V** to copy the next clip, then **⌘V**. Repeat at your own pace. Ordinary **⌘V** never advances the queue.
 
-The menu bar count shows how many remain. If **⌃⇧V** is unavailable, use the right-click menu or reopen the picker and press **⌥↩** without selecting clips. Cancel via **⌘.** in the picker or **Cancel Queue** in the menu. A new picker output replaces the queue. It also ends after five minutes of inactivity, display sleep, session switch, quit, or removal of a pending clip. The current system clipboard stays in place when you cancel.
+<img width="324" src="docs/indicator.png" alt="Three clips left. Control Shift V copies the next one, then Command V pastes it.">
+
+The menu bar shows how many clips remain. Starting in v1.2.0, a small indicator also shows the next shortcut near the bottom of the screen while the picker is closed. It leaves your destination focused, lets clicks pass through, and keeps clip contents hidden. Switch off **Settings → Show floating queue indicator** to use only the menu bar.
+
+If **⌃⇧V** is unavailable, use the right-click menu or reopen the picker and press **⌥↩** without selecting clips. Cancel via **⌘.** in the picker or **Cancel Queue** in the menu. A new picker output replaces the queue. It also ends after five minutes of inactivity, display sleep, session switch, quit, or removal of a pending clip. The current system clipboard stays in place when you cancel.
 
 **Optional direct paste.** In Settings, enable **Paste directly** and grant Accessibility access to have each action send **⌘V** for you. The destination is the app in front when you open the picker or request the next clip. If you switch apps or the clipboard changes before the keystroke, CopyCove skips it. Check the current clipboard before pasting manually. A queue advances on a successful clipboard write. The app cannot confirm that a destination accepted the paste.
 
@@ -69,10 +77,10 @@ The menu bar count shows how many remain. If **⌃⇧V** is unavailable, use the
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
-  <img width="786" src="docs/light.png" alt="CopyCove with recent clips on the left and a pinned note in the preview pane">
+  <img width="722" src="docs/light.png" alt="CopyCove with recent clips on the left and a pinned note in the preview pane">
 </picture>
 
-<img width="786" src="docs/shortcuts.png" alt="Keyboard guide for navigation, selection, history and queues">
+<img width="722" src="docs/shortcuts.png" alt="Keyboard guide for navigation, selection, history and queues">
 
 </details>
 
@@ -98,8 +106,8 @@ To uninstall, turn off Launch at Login and persistent history, quit CopyCove, an
 Install Xcode 15 or later, or matching Apple Command Line Tools with Swift 5.9 or later. If needed, run `xcode-select --install` first. The app uses Apple frameworks only. Review the tagged source and installer before running them.
 
 ```sh
-git clone --depth 1 --branch v1.1.0 https://github.com/ahmedhxssam/CopyCove.git
-cd CopyCove && bash scripts/install.sh
+git clone https://github.com/ahmedhxssam/CopyCove.git && cd CopyCove &&
+git switch --detach "$(git describe --tags --abbrev=0 --match 'v[0-9]*')" && bash scripts/install.sh
 ```
 
 You can also double-click **Install.command** in a trusted checkout. Both paths compile for your Mac and launch **~/Applications/CopyCove.app** without administrator privileges. Add `--no-open` to install without launching. To update, quit CopyCove and run the installer from a fresh checkout of the new release. It checks the existing app's bundle ID and signature before swapping in the validated build. It leaves **/Applications** untouched. Keep only one installed copy to avoid login-item confusion.
@@ -108,6 +116,8 @@ You can also double-click **Install.command** in a trusted checkout. Both paths 
 
 Run `swift test` and `bash scripts/test-install.sh` before opening a pull request. Set `COPYCOVE_RENDER_FIXTURES=1` for sample windows in `.build/previews/`. Test with synthetic data and a private pasteboard. Keep real clipboard data out of issue reports and screenshots. For manual testing, try both appearances, a filtered selection, a comma-separated paste, a two-field queue, cancellation and pause/resume.
 
-Run `bash scripts/package.sh` for the universal DMG, ZIP and checksums in `dist/`. See [maintainer signing instructions](docs/signing.md) for the separate Developer ID build.
+Run `bash scripts/package.sh` for the universal DMG, ZIP, checksums and a Finder layout preview in `dist/`. Packaging the DMG uses Python 3.11+ and downloads the hash-pinned tools in `scripts/dmg-requirements.txt` into a temporary virtual environment. For offline packaging, set `COPYCOVE_DMG_PYTHON` to a Python executable with those packages installed. The native source installer needs none of these tools.
+
+Packaging remounts the compressed image read-only to check the app signature, Applications shortcut, window settings, icon positions and 1x/2x artwork. The preview uses the mounted background and system icons. Finder draws the actual icons and labels. For a visual check, open `dist/CopyCove.dmg` in Finder, confirm both icons flank the arrow, then eject it. See [maintainer signing instructions](docs/signing.md) for the separate Developer ID build.
 
 [MIT](LICENSE) · Created by Ahmed Mohamed
