@@ -1,8 +1,14 @@
 import Carbon.HIToolbox
 
+protocol QueueShortcutBinding: AnyObject {
+    var onPress: (() -> Void)? { get set }
+    func registerForQueue() -> Bool
+    func unregister()
+}
+
 /// Both shortcuts share one Carbon handler on the application's main event
 /// target. Only explicitly registered hotkeys are received, never raw typing.
-final class GlobalShortcut {
+final class GlobalShortcut: QueueShortcutBinding {
     var onPress: (() -> Void)?
 
     private static let signature = OSType(0x4343_6F76) // CCov

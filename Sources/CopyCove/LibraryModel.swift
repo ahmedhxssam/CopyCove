@@ -75,13 +75,13 @@ final class LibraryModel: ObservableObject {
     private var queueTimeout: Task<Void, Never>?
     @Published var focusToken = 0
 
-    let monitor = PasteboardMonitor()
+    let monitor: PasteboardMonitor
     let shortcut = GlobalShortcut()
-    let queueShortcut = GlobalShortcut(id: 2)
+    let queueShortcut: QueueShortcutBinding
     var statusChanged: (() -> Void)?
     var didCopy: ((Bool) -> Void)?
     var dismiss: (() -> Void)?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let io = VaultQueue()
     @Published private(set) var deleting = false
     private var loadFailed = false
@@ -99,7 +99,11 @@ final class LibraryModel: ObservableObject {
     var nextActionLabel: String { queue.copyOnly ? "Copy" : actionLabel }
     var firstRun: Bool { !defaults.bool(forKey: "welcomed") }
 
-    init() {
+    init(monitor: PasteboardMonitor = PasteboardMonitor(), defaults: UserDefaults = .standard,
+         queueShortcut: QueueShortcutBinding = GlobalShortcut(id: 2)) {
+        self.monitor = monitor
+        self.defaults = defaults
+        self.queueShortcut = queueShortcut
         defaults.register(defaults: ["limit": 200, "days": 7, "persist": true])
         if let raw = defaults.string(forKey: "defaultSeparator"),
            let preset = ClipSeparator(rawValue: raw), preset != .custom {
