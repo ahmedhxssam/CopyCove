@@ -16,10 +16,24 @@ private final class VaultQueue: @unchecked Sendable {
 
 @MainActor
 final class LibraryModel: ObservableObject {
-    enum Page { case welcome, history, settings }
+    enum Page {
+        case welcome, history, settings
+
+        var panelSize: NSSize {
+            self == .history ? NSSize(width: 722, height: 446) : NSSize(width: 786, height: 492)
+        }
+    }
     enum Confirmation { case all, unpinned, disableStorage }
 
-    @Published var page: Page = .history
+    @Published var page: Page = .history {
+        didSet { if oldValue != page { pageChanged?(page) } }
+    }
+    @Published var showQueueIndicator = true {
+        didSet {
+            defaults.set(showQueueIndicator, forKey: "showQueueIndicator")
+            statusChanged?()
+        }
+    }
     @Published var search = "" { didSet { if search != oldValue { filter(reset: true) } } }
     @Published var scope: Scope = .all { didSet { if scope != oldValue { filter(reset: true) } } }
     @Published var selection = Selection()
@@ -78,6 +92,7 @@ final class LibraryModel: ObservableObject {
     let monitor: PasteboardMonitor
     let shortcut = GlobalShortcut()
     let queueShortcut: QueueShortcutBinding
+    var pageChanged: ((Page) -> Void)?
     var statusChanged: (() -> Void)?
     var didCopy: ((Bool) -> Void)?
     var dismiss: (() -> Void)?
@@ -104,7 +119,8 @@ final class LibraryModel: ObservableObject {
         self.monitor = monitor
         self.defaults = defaults
         self.queueShortcut = queueShortcut
-        defaults.register(defaults: ["limit": 200, "days": 7, "persist": true])
+        defaults.register(defaults: ["limit": 200, "days": 7, "persist": true, "showQueueIndicator": true])
+        showQueueIndicator = defaults.bool(forKey: "showQueueIndicator")
         if let raw = defaults.string(forKey: "defaultSeparator"),
            let preset = ClipSeparator(rawValue: raw), preset != .custom {
             defaultSeparator = preset

@@ -123,6 +123,7 @@ struct SettingsView: View {
             }
             Divider()
             Toggle("Launch at login", isOn: Binding(get: { model.loginEnabled }, set: { model.changeLogin($0) }))
+            Toggle("Show floating queue indicator", isOn: $model.showQueueIndicator)
             Toggle("Paste directly", isOn: Binding(get: { model.directPaste }, set: {
                 if $0 { model.requestPaste() } else { model.directPaste = false }
             }))

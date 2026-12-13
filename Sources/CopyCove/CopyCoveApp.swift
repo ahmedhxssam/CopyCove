@@ -23,6 +23,7 @@ struct CopyCoveApp {
 @MainActor
 private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = LibraryModel()
+    private let indicator = QueueIndicator()
     private let panel = CovePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                   backing: .buffered, defer: false)
     private var item: NSStatusItem!
@@ -53,6 +54,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let root = NSHostingView(rootView: CoveView(model: model))
         root.sizingOptions = []
         panel.contentView = root
+        model.pageChanged = { [weak self] page in self?.resizePanel(for: page) }
         model.statusChanged = { [weak self] in self?.updateStatus() }
         model.shortcut.onPress = { [weak self] in self?.toggle() }
         model.queueShortcut.onPress = { [weak self] in self?.nextClip() }
@@ -100,7 +102,14 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if !model.useNext() { NSSound.beep() }
     }
 
+    private func refreshIndicator() {
+        indicator.update(remaining: model.queue.count, action: model.nextActionLabel,
+                         shortcutAvailable: model.queueShortcutAvailable,
+                         visible: model.showQueueIndicator && !panel.isVisible)
+    }
+
     private func updateStatus() {
+        refreshIndicator()
         let queued = !model.queue.isEmpty
         item.length = queued ? NSStatusItem.variableLength : NSStatusItem.squareLength
         item.button?.title = queued ? " \(model.queue.count)" : ""
@@ -157,6 +166,16 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if panel.isVisible { hide() } else { openPanel(nearIcon: fromMenuBar) }
     }
 
+    /// Grow for Settings and onboarding, preserving the picker's center where possible.
+    private func resizePanel(for page: LibraryModel.Page) {
+        guard panel.isVisible, let bounds = panel.screen?.visibleFrame.insetBy(dx: 12, dy: 12) else { return }
+        let width = min(page.panelSize.width, bounds.width)
+        let height = min(page.panelSize.height, bounds.height)
+        let x = min(max(bounds.minX, panel.frame.midX - width / 2), bounds.maxX - width)
+        let y = min(max(bounds.minY, panel.frame.midY - height / 2), bounds.maxY - height)
+        panel.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height), display: true)
+    }
+
     private func openPanel(nearIcon: Bool = false, page: LibraryModel.Page = .history) {
         generation += 1
         target = NSWorkspace.shared.frontmostApplication
@@ -166,8 +185,9 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let point = anchor.map { NSPoint(x: $0.midX, y: $0.midY) } ?? pointer
         let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main
         guard let bounds = screen?.visibleFrame.insetBy(dx: 12, dy: 12) else { return }
-        let width = min(786, bounds.width)
-        let height = min(492, bounds.height)
+        let width = min(model.page.panelSize.width, bounds.width)
+        let height = min(model.page.panelSize.height, bounds.height)
+        indicator.hide()
         let x = min(max(bounds.minX, (anchor?.midX ?? bounds.midX) - width / 2), bounds.maxX - width)
         let y = nearIcon ? bounds.maxY - height : bounds.minY + (bounds.height - height) * 0.6
         panel.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height), display: true)
@@ -194,6 +214,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if panel.isVisible { panel.orderOut(nil) }
         target = nil
         model.didHide()
+        refreshIndicator()
     }
 
     private func finish(paste: Bool) {

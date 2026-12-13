@@ -8,10 +8,10 @@ struct BatchView: View {
     let clips: [Clip]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Image(systemName: "list.number").foregroundStyle(Color.cove)
-                Text("Paste order").font(.system(size: 14, weight: .semibold))
+                Text("Paste order").font(.system(size: 13, weight: .semibold))
                 Text("\(clips.count)").monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
                 IconAction(symbol: "arrow.up.arrow.down", hint: "Reverse order   ⌘R") {
@@ -46,13 +46,13 @@ struct BatchView: View {
                 }
                 ScrollView {
                     Text(verbatim: preview)
-                        .font(.system(size: 13.5)).lineSpacing(3)
+                        .font(.system(size: 14.5)).lineSpacing(3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(10)
                 }
                 .id(model.selection.delimiter)
-                .frame(height: 88)
+                .frame(minHeight: 62, idealHeight: 96, maxHeight: 96)
                 .background(Color.cove.opacity(0.065), in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityLabel("Combined text preview")
             case .files:
@@ -63,16 +63,16 @@ struct BatchView: View {
                     .foregroundStyle(.secondary)
             }
             if clips.count > 1 {
-                Text(model.usePaste ? "In a queue, press ⌃⇧V to paste each next clip."
+                Text(model.usePaste ? "In a queue, ⌃⇧V pastes the next clip."
                      : "In a queue, ⌃⇧V copies the next clip. Paste with ⌘V.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(.system(size: 12))
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(.background.opacity(0.78), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.cove.opacity(0.22)))
+        .padding(.horizontal, 13).padding(.top, 6).padding(.bottom, 10)
+        .background(.background.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
+        .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Color.cove.opacity(0.22)))
     }
 
     private func pick(_ clip: Clip, _ i: Int) -> some View {
@@ -93,7 +93,7 @@ struct BatchView: View {
             IconAction(symbol: "xmark.circle", hint: "Remove clip \(i + 1) from selection") {
                 model.selection.toggle(clip)
             }
-        }.frame(height: 31)
+        }.frame(height: 29)
     }
 
     private var separatorMenu: some View {
@@ -110,7 +110,7 @@ struct BatchView: View {
             }
         } label: {
             Text(model.selection.separator.rawValue)
-        }.fixedSize().help("Choose a separator or enter your own   ⌘J")
+        }.fixedSize().help("Next separator   ⌘J\nCustom separator   ⇧⌘J")
     }
 
     private var preview: String {

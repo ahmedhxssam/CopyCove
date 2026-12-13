@@ -1,5 +1,20 @@
+import AppKit
 import SwiftUI
 import ImageIO
+
+/// SwiftUI's foreground material blurs the content of its own host window.
+/// Here the picker floats above other apps, so let AppKit sample behind it.
+private struct PickerBackdrop: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .popover
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
 
 extension Color {
     static let cove = Color(nsColor: NSColor(name: nil) { appearance in
@@ -56,9 +71,10 @@ struct Keycap: View {
     var body: some View {
         Text(text).font(.system(size: 11, weight: .medium, design: .rounded))
             .monospacedDigit().lineLimit(1).fixedSize()
+            .foregroundStyle(Color.ink.opacity(0.83))
             .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 19)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
-            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.08)))
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.10)))
     }
 }
 
@@ -66,6 +82,7 @@ struct Keycap: View {
 struct CoveView: View {
     @ObservedObject var model: LibraryModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -98,10 +115,12 @@ struct CoveView: View {
         }
         .tint(.cove)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor).opacity(0.78))
-        .background(.regularMaterial)
+        .background {
+            if !reduceTransparency { PickerBackdrop().allowsHitTesting(false) }
+            Color(nsColor: .windowBackgroundColor).opacity(reduceTransparency ? 1 : 0.32)
+        }
         .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 19).strokeBorder(.primary.opacity(0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 19, style: .continuous).strokeBorder(.primary.opacity(0.15)))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: model.page)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: model.message)
         .onChange(of: model.focusToken) { _, _ in refocus() }
@@ -115,13 +134,14 @@ struct CoveView: View {
 
     private var picker: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 11) {
-                Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color.cove)
                 TextField("Search clips, apps, or files", text: $model.search)
-                    .font(.system(size: 19)).textFieldStyle(.plain)
+                    .font(.system(size: 17)).textFieldStyle(.plain)
                     .focused($focused).onAppear { refocus() }
                     .autocorrectionDisabled(true)
+                    .help("Search clipboard   ⌘F")
                     .accessibilityLabel("Search by content, app or file name")
                 if model.searching { ProgressView().controlSize(.small) }
                 if !model.search.isEmpty {
@@ -133,14 +153,14 @@ struct CoveView: View {
                         Circle().fill(model.paused ? Color.orange : Color.cove).frame(width: 7, height: 7)
                         Text(model.loading ? "Opening…" : (model.paused ? "Paused" : "Capture on")).font(.system(size: 12, weight: .medium))
                     }
-                    .padding(.horizontal, 9).frame(height: 27)
-                    .background(.primary.opacity(0.05), in: Capsule())
+                    .padding(.horizontal, 9).frame(height: 25)
+                    .background((model.paused ? Color.orange : Color.cove).opacity(0.095), in: Capsule())
                 }.buttonStyle(.plain).help(model.paused ? "Resume capture   ⇧⌘P" : "Pause capture   ⇧⌘P")
                 IconAction(symbol: "gearshape", hint: "Settings   ⌘,") { model.page = .settings }
             }
-            .padding(.horizontal, 19).frame(height: 60)
+            .padding(.leading, 16).padding(.trailing, 12).frame(height: 50)
             Divider()
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 ForEach(Scope.allCases, id: \.self) { scope in
                     let selected = model.scope == scope
                     Button {
@@ -153,11 +173,12 @@ struct CoveView: View {
                         }
                         .foregroundStyle(selected ? Color.cove : Color.secondary)
                         .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
-                        .padding(.horizontal, 10).frame(height: 26)
-                        .background(Color.cove.opacity(selected ? 0.13 : 0), in: Capsule())
+                        .padding(.horizontal, 9).frame(height: 25)
+                        .background(Color.cove.opacity(selected ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 8))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                    .help("\(scope.rawValue)   Tab / ⇧Tab")
                 }
                 Spacer()
                 if !model.queue.isEmpty {
@@ -179,7 +200,7 @@ struct CoveView: View {
                     Text("\(model.results.count) \(model.results.count == 1 ? "clip" : "clips")")
                         .foregroundStyle(.secondary).font(.caption.monospacedDigit())
                 }
-            }.padding(.horizontal, 14).frame(height: 43)
+            }.padding(.leading, 10).padding(.trailing, 14).frame(height: 39)
             if let issue = model.storageError {
                 warning(issue)
             } else if !model.shortcutAvailable {
@@ -194,16 +215,14 @@ struct CoveView: View {
             } else {
                 HStack(spacing: 0) {
                     if model.results.isEmpty { empty } else { rows }
-                    if !model.selection.batch.isEmpty {
-                        BatchView(model: model, clips: model.selectedClips)
-                            .frame(width: 338)
-                            .padding(.trailing, 12).padding(.bottom, 10)
-                    } else if let item = model.current ?? model.results.first {
-                        PreviewView(item: item, model: model)
-                            .frame(width: 312)
-                            .padding(.trailing, 12)
-                            .padding(.bottom, 10)
-                    }
+                    Group {
+                        if !model.selection.batch.isEmpty {
+                            BatchView(model: model, clips: model.selectedClips)
+                        } else if let item = model.current ?? model.results.first {
+                            PreviewView(item: item, model: model)
+                        }
+                    }.frame(width: 348)
+                        .padding(.trailing, 10).padding(.bottom, 9)
                 }.frame(maxHeight: .infinity)
             }
             Divider()
@@ -230,7 +249,7 @@ struct CoveView: View {
                     ForEach(Array(model.results.enumerated()), id: \.element.id) { index, item in
                         ClipRow(item: item, index: index, model: model).id(item.id)
                     }
-                }.padding(.horizontal, 10).padding(.vertical, 2)
+                }.padding(.horizontal, 9).padding(.vertical, 2)
             }
             .scrollIndicators(.automatic)
             .padding(.bottom, 8)
@@ -267,14 +286,19 @@ struct CoveView: View {
         let count = model.selection.batch.count
         let onlyQueue = model.needsQueue
         let blocked = (model.current == nil && count == 0) || model.searching || model.loading
-        return HStack(spacing: 7) {
-            IconAction(symbol: "keyboard", hint: "Keyboard shortcuts   ⌘/") { model.showKeyboardHelp = true }
-            Divider().frame(height: 14).padding(.horizontal, 4)
+        return HStack(spacing: 6) {
+            Button { model.showKeyboardHelp = true } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "keyboard").font(.system(size: 15))
+                    Keycap("⌘/")
+                }.frame(height: 28).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Keyboard shortcuts   ⌘/").accessibilityLabel("Keyboard shortcuts")
+            Divider().frame(height: 15).padding(.horizontal, 3)
             if count == 0 {
                 Keycap("↑↓")
                 Text("Move")
                 Keycap("⇧↩").padding(.leading, 6)
-                Text("Select multiple")
+                Text("Select")
                 Keycap("⌘1–9").padding(.leading, 6)
                 Text(model.usePaste ? "Quick paste" : "Quick copy")
             } else {
@@ -298,7 +322,7 @@ struct CoveView: View {
                 }.buttonStyle(.plain).disabled(blocked)
                     .help("Start with the first clip, then use ⌃⇧V for the next")
             } else if !model.usePaste && !onlyQueue {
-                Text("Paste with ⌘V").padding(.trailing, 5)
+                Text("Paste with ⌘V").padding(.trailing, 4)
             }
             Button { model.choose() } label: {
                 HStack(spacing: 10) {
@@ -311,7 +335,8 @@ struct CoveView: View {
             }
             .buttonStyle(.plain).disabled(blocked)
         }.font(.system(size: 12)).foregroundStyle(.secondary)
-            .padding(.horizontal, 15).frame(height: 50)
+            .padding(.leading, 15).padding(.trailing, 10).frame(height: 44)
+            .background(.primary.opacity(0.018))
     }
 }
 
@@ -325,7 +350,7 @@ private struct ClipRow: View {
     var rank: Int? { model.selection.batch.firstIndex(of: item.id).map { $0 + 1 } }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 6) {
             Button {
                 model.selection.id = item.id
                 if NSEvent.modifierFlags.contains(.command) { model.toggleBatch(item) }
@@ -333,10 +358,10 @@ private struct ClipRow: View {
                         event.type == .leftMouseUp || event.type == .leftMouseDown,
                         event.clickCount == 2 { model.choose(item) }
             } label: {
-                HStack(spacing: 11) {
+                HStack(spacing: 9) {
                     leading
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(verbatim: item.title).font(.system(size: 13.5, weight: .medium))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: item.title).font(.system(size: 13, weight: .medium))
                             .lineLimit(1).truncationMode(.tail)
                         HStack(spacing: 5) {
                             Text(item.source.isEmpty ? item.kind.rawValue.capitalized : item.source)
@@ -370,7 +395,7 @@ private struct ClipRow: View {
                     .help(picking ? "Toggle this clip" : "Use this clip now")
             }
         }
-        .padding(.horizontal, 10).frame(height: 53)
+        .padding(.horizontal, 9).frame(height: 48)
         .background(background, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cove.opacity(selected ? 0.25 : 0)))
         .onHover { hovered = $0 }
@@ -387,7 +412,7 @@ private struct ClipRow: View {
     }
 
     private var background: Color {
-        if selected { return Color.cove.opacity(0.12) }
+        if selected { return Color.cove.opacity(0.15) }
         if rank != nil { return Color.cove.opacity(0.055) }
         return .primary.opacity(hovered ? 0.05 : 0)
     }
@@ -395,14 +420,14 @@ private struct ClipRow: View {
     @ViewBuilder private var leading: some View {
         if let rank {
             Text("\(rank)").font(.headline.monospacedDigit())
-                .foregroundStyle(Color.cove).frame(width: 34, height: 34)
+                .foregroundStyle(Color.cove).frame(minWidth: 31, minHeight: 31)
                 .background(Color.cove.opacity(0.16), in: RoundedRectangle(cornerRadius: 9))
         } else if let data = item.imageData {
-            Thumbnail(data: data, size: 80).frame(width: 34, height: 34)
+            Thumbnail(data: data, size: 80).frame(width: 31, height: 31)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
         } else {
-            Image(systemName: item.kind.icon).font(.system(size: 16, weight: .medium))
-                .foregroundStyle(item.kind.tint).frame(width: 34, height: 34)
+            Image(systemName: item.kind.icon).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(item.kind.tint).frame(width: 31, height: 31)
                 .background(item.kind.tint.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
         }
     }
@@ -414,11 +439,14 @@ private struct PreviewView: View {
     @ObservedObject var model: LibraryModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 1) {
-                Text("PREVIEW").font(.system(size: 10.5, weight: .semibold)).tracking(1.2)
-                    .foregroundStyle(.secondary)
-                Spacer()
+                Label(item.kind.rawValue.capitalized, systemImage: item.kind.icon)
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(item.kind.tint)
+                    .fixedSize().accessibilityLabel("\(item.kind.rawValue.capitalized) preview")
+                Text(details).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(.secondary).padding(.leading, 6).help(details)
+                Spacer(minLength: 4)
                 IconAction(symbol: "plus.circle", hint: "Add to selection   ⇧↩") {
                     model.toggleBatch(item)
                 }.foregroundStyle(Color.cove)
@@ -430,11 +458,13 @@ private struct PreviewView: View {
             }
             Group {
                 if let data = item.imageData {
-                    Thumbnail(data: data, size: 640)
+                    Thumbnail(data: data, size: 768)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
                 } else {
                     ScrollView {
                         Text(verbatim: preview)
-                            .font(.system(size: 14)).lineSpacing(4)
+                            .font(.system(size: 15)).lineSpacing(4)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                             .fixedSize(horizontal: false, vertical: true)
                         if item.text.utf8.count > 16_384 || (item.kind == .files && item.paths.joined(separator: "\n\n").count > 16_384) {
@@ -446,20 +476,14 @@ private struct PreviewView: View {
             .id(item.id).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             Divider()
             HStack {
-                Label(item.kind.rawValue.capitalized, systemImage: item.kind.icon)
-                    .foregroundStyle(item.kind.tint)
-                Spacer()
-                Text(details).lineLimit(1)
-            }
-            HStack {
                 Text(item.source.isEmpty ? "Clipboard" : item.source).lineLimit(1)
                 Spacer()
-                Text(item.date.formatted(date: .abbreviated, time: .shortened)).lineLimit(1)
+                Text(item.date.formatted(date: .abbreviated, time: .shortened)).lineLimit(1).fixedSize()
             }.foregroundStyle(.secondary)
         }.font(.system(size: 11.5))
-            .padding(.horizontal, 15).padding(.top, 9).padding(.bottom, 14)
-            .background(.background.opacity(0.64), in: RoundedRectangle(cornerRadius: 13))
-            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.09)))
+            .padding(.horizontal, 13).padding(.top, 6).padding(.bottom, 10)
+            .background(.background.opacity(0.72), in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.10)))
     }
 
     private var preview: String {

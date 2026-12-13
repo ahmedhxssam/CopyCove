@@ -37,7 +37,6 @@ final class InterfaceTests: XCTestCase {
         let model = LibraryModel()
         model.presentFixture(clips)
         XCTAssertEqual(model.current?.id, note.id)
-        let frame = NSRect(x: 0, y: 0, width: 786, height: 492)
         let examples: [(String, ColorScheme, LibraryModel.Page)] = [
             ("light", .light, .history), ("dark", .dark, .history),
             ("welcome", .light, .welcome), ("settings", .light, .settings),
@@ -69,29 +68,44 @@ final class InterfaceTests: XCTestCase {
                 XCTAssertEqual(model.selection.combined(in: stops)?.text, "Ferry Building, Pier 39, North Beach")
             }
             model.page = page
-            let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
-                                 backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.backgroundColor = .clear
-            window.isOpaque = false
-            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            let root = NSHostingView(rootView: CoveView(model: model).environment(\.colorScheme, scheme))
-            root.sizingOptions = []
-            window.contentView = root
-            window.setContentSize(frame.size)
-            window.alphaValue = 0
-            window.orderFront(nil)
-            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
-            root.layoutSubtreeIfNeeded()
-            root.displayIfNeeded()
-            let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: frame))
-            root.cacheDisplay(in: frame, to: bitmap)
-            let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-            XCTAssertGreaterThan(png.count, 8000)
-            try png.write(to: output.appendingPathComponent("\(name).png"))
-            window.orderOut(nil)
-            window.close()
+            try render(CoveView(model: model)
+                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 19)),
+                size: page.panelSize, scheme: scheme, output: output, name: name)
         }
+        for (name, action, available) in [("indicator", "Copy", true), ("direct", "Paste", true),
+                                          ("fallback", "Copy", false)] {
+            let hud = QueueIndicatorView(remaining: 3, action: action, shortcutAvailable: available)
+            try render(hud.background(Color(nsColor: .windowBackgroundColor), in: Capsule()),
+                       size: hud.size, scheme: action == "Copy" ? .dark : .light, output: output, name: name)
+        }
+    }
+
+    @MainActor
+    private func render<Content: View>(_ content: Content, size: NSSize, scheme: ColorScheme,
+                                       output: URL, name: String) throws {
+        let frame = NSRect(origin: .zero, size: size)
+        let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                             backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let root = NSHostingView(rootView: content.environment(\.colorScheme, scheme))
+        root.sizingOptions = []
+        window.contentView = root
+        window.setContentSize(frame.size)
+        window.alphaValue = 0
+        window.orderFront(nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        root.layoutSubtreeIfNeeded()
+        root.displayIfNeeded()
+        let bitmap = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: frame))
+        root.cacheDisplay(in: frame, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        XCTAssertGreaterThan(png.count, frame.height > 100 ? 8000 : 1000)
+        try png.write(to: output.appendingPathComponent("\(name).png"))
+        window.orderOut(nil)
+        window.close()
     }
 }
 #endif
