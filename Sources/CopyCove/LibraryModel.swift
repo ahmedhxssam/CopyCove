@@ -63,10 +63,15 @@ final class LibraryModel: ObservableObject {
     }
     @Published private(set) var persist = true
     @Published var showKeyboardHelp = false
+    @Published var editingSeparator = false
+    @Published private(set) var queue = PasteQueue()
+    @Published private(set) var queueShortcutAvailable = false
+    private var queueTimeout: Task<Void, Never>?
     @Published var focusToken = 0
 
     let monitor = PasteboardMonitor()
     let shortcut = GlobalShortcut()
+    let queueShortcut = GlobalShortcut(id: 2)
     var statusChanged: (() -> Void)?
     var didCopy: ((Bool) -> Void)?
     var dismiss: (() -> Void)?
@@ -83,6 +88,9 @@ final class LibraryModel: ObservableObject {
     var shortcutLabel: String { alternate ? "⌃⌥V" : "⇧⌘V" }
     var usePaste: Bool { directPaste && canPaste }
     var actionLabel: String { usePaste ? "Paste" : "Copy" }
+    var selectedClips: [Clip] { selection.ordered(in: history.items) }
+    var needsQueue: Bool { selection.batch.count > 1 && BatchFormat(selectedClips) == .individual }
+    var nextActionLabel: String { queue.copyOnly ? "Copy" : actionLabel }
     var firstRun: Bool { !defaults.bool(forKey: "welcomed") }
 
     init() {
@@ -202,6 +210,7 @@ final class LibraryModel: ObservableObject {
 
     func shutdown(_ done: @escaping @MainActor @Sendable () -> Void) {
         monitor.stop()
+        cancelQueue()
         shortcut.unregister()
         expiryTimer?.invalidate()
         io.async { _ in DispatchQueue.main.async { done() } }
@@ -221,6 +230,7 @@ final class LibraryModel: ObservableObject {
     func didHide() {
         confirmation = nil
         showKeyboardHelp = false
+        editingSeparator = false
         selection = Selection()
         message = nil
         search = ""
@@ -269,11 +279,16 @@ final class LibraryModel: ObservableObject {
     private func prune() {
         let before = history.items.map(\.id)
         history.trim(limit: limit, days: days)
-        if before != history.items.map(\.id) { filter(); save() }
+        if before != history.items.map(\.id) { refreshHistory() }
     }
 
     private func changed() {
         history.trim(limit: limit, days: days)
+        refreshHistory()
+    }
+
+    private func refreshHistory() {
+        if !queue.isValid(in: history.items) { cancelQueue() }
         filter()
         save()
     }
@@ -308,21 +323,104 @@ final class LibraryModel: ObservableObject {
         }
     }
 
-    func toggleBatch(_ item: Clip) {
-        guard item.kind == .text || item.kind == .link else {
-            notice("Combine text and links only.")
-            return
-        }
+    func toggleBatch(_ item: Clip, advance: Bool = false) {
+        guard !searching, !loading else { return }
         selection.toggle(item)
+        if advance { selection.move(1, in: results) }
+    }
+
+    func cycleSeparator() {
+        guard !selection.batch.isEmpty, BatchFormat(selectedClips) == .text else { return }
+        let options = ClipSeparator.allCases.filter { $0 != .custom || !selection.customSeparator.isEmpty }
+        let i = options.firstIndex(of: selection.separator) ?? -1
+        selection.separator = options[(i + 1) % options.count]
     }
 
     func choose(_ clip: Clip? = nil, copyOnly: Bool = false) {
         guard !searching, !loading else { return }
+        if clip == nil, needsQueue {
+            startQueue(copyOnly: copyOnly)
+            return
+        }
         let item = clip ?? (selection.batch.isEmpty ? current : selection.combined(in: history.items))
         guard let item else { return }
+        let ids = clip == nil && !selection.batch.isEmpty ? selection.batch : [item.id]
         monitor.poll()
-        guard monitor.write(item) else { notice("Couldn’t copy. Check that the file still exists."); return }
+        let available = Set(history.items.map(\.id))
+        guard ids.allSatisfy(available.contains) else { notice("Selection changed. Check the clips and try again."); return }
+        guard write(item) else { return }
+        cancelQueue()
         didCopy?(usePaste && !copyOnly)
+    }
+
+    /// Put just the first clip on the pasteboard now. Never infer that a paste
+    /// occurred from time, focus changes or unrelated clipboard activity.
+    func startQueue(copyOnly: Bool = false) {
+        guard !searching, !loading else { return }
+        let order = selection.batch
+        guard order.count > 1 else {
+            if !queue.isEmpty && order.isEmpty { useNext() }
+            else { notice("Select at least two clips with ⇧↩.") }
+            return
+        }
+        monitor.poll()
+        let clips = selectedClips
+        guard order == selection.batch, let first = clips.first else {
+            notice("Selection changed. Check the clips and try again.")
+            return
+        }
+        guard write(first) else { return }
+        cancelQueue()
+        queue.start(afterFirstOf: clips, copyOnly: copyOnly || !usePaste)
+        queueShortcutAvailable = queueShortcut.registerForQueue()
+        scheduleQueueTimeout()
+        statusChanged?()
+        didCopy?(usePaste && !copyOnly)
+    }
+
+    @discardableResult
+    func useNext() -> Bool {
+        guard !queue.isEmpty, !loading, !editingSeparator, !showKeyboardHelp,
+              confirmation == nil else { return false }
+        monitor.poll()
+        prune()
+        guard let item = queue.next(in: history.items) else {
+            cancelQueue()
+            return false
+        }
+        guard write(item) else { return false }
+        let paste = usePaste && !queue.copyOnly
+        queue.didWrite(item.id)
+        if queue.isEmpty { cancelQueue() }
+        else { scheduleQueueTimeout(); statusChanged?() }
+        didCopy?(paste)
+        return true
+    }
+
+    private func write(_ clip: Clip) -> Bool {
+        guard monitor.write(clip) else {
+            notice("Couldn’t copy this clip. Check its format and try again.")
+            return false
+        }
+        return true
+    }
+
+    private func scheduleQueueTimeout() {
+        queueTimeout?.cancel()
+        queueTimeout = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 300_000_000_000)
+            if !Task.isCancelled { self?.cancelQueue() }
+        }
+    }
+
+    func cancelQueue() {
+        guard !queue.isEmpty || queueTimeout != nil else { return }
+        queueTimeout?.cancel()
+        queueTimeout = nil
+        queueShortcut.unregister()
+        queueShortcutAvailable = false
+        queue = PasteQueue()
+        statusChanged?()
     }
 
     private func filter(reset: Bool = false) {
@@ -352,7 +450,8 @@ final class LibraryModel: ObservableObject {
     }
 
     func escape() {
-        if confirmation != nil { confirmation = nil }
+        if editingSeparator { editingSeparator = false; focusToken += 1 }
+        else if confirmation != nil { confirmation = nil }
         else if showKeyboardHelp { showKeyboardHelp = false }
         else if page == .settings { page = .history; focusToken += 1 }
         else if !selection.batch.isEmpty { selection.resetBatch() }

@@ -12,17 +12,20 @@ struct WelcomeView: View {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable().frame(width: 88, height: 88).padding(.leading, -8)
                 Text("CopyCove").font(.system(size: 32, weight: .bold, design: .rounded))
-                Text("Keep the things\nyou copy close.")
-                    .font(.system(size: 23, weight: .medium)).foregroundStyle(.secondary)
+                Text("Copy a few things.\nPaste them in order.")
+                    .font(.system(size: 22, weight: .medium)).foregroundStyle(.secondary)
                 Spacer()
                 Label("Stays on your Mac", systemImage: "lock.shield")
                     .foregroundStyle(Color.cove).font(.callout.weight(.medium))
             }.frame(width: 220, alignment: .leading).padding(.vertical, 24)
-            VStack(alignment: .leading, spacing: 17) {
-                Text("Your clipboard history").font(.title2.bold())
-                tip("1", "Copy as usual with ⌘C.", "Capture starts once you choose Start.")
-                tip("2", "Bring up history with \(model.shortcutLabel).", "Or click the stacked squares in your menu bar.")
-                tip("3", "Pick a clip and press Return.", "Paste with ⌘V. Direct paste is optional in Settings.")
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Your first paste").font(.title2.bold())
+                tip("1", "Copy with ⌘C", "Capture begins after you choose Start CopyCove.")
+                tip("2", model.shortcutAvailable ? "Open history with \(model.shortcutLabel)" : "Open history from the menu bar",
+                    model.shortcutAvailable ? "Type to search or use ↑ and ↓ to pick a clip." :
+                        "Click the stacked squares. Change the shortcut in Settings.")
+                tip("3", "Press Return to copy, then ⌘V to paste", "Direct paste is optional in Settings.")
+                tip("4", "For multiple clips, select each with ⇧↩", "Join them with a separator or use ⌥↩ to start a queue.")
                 Divider()
                 Toggle("Remember clips after quitting", isOn: $save)
                     .toggleStyle(.switch).controlSize(.small).font(.body.weight(.medium))
@@ -71,7 +74,9 @@ struct SettingsView: View {
                 IconAction(symbol: "chevron.left", hint: "Back   Esc") { model.escape() }
                 Text("Settings").font(.system(size: 18, weight: .semibold))
                 Spacer()
-                Button("Keyboard shortcuts") { model.showKeyboardHelp = true }.buttonStyle(.link)
+                Button { model.showKeyboardHelp = true } label: {
+                    HStack { Text("Keyboard shortcuts"); Keycap("⌘/") }
+                }.buttonStyle(.plain).foregroundStyle(Color.cove)
                 Divider().frame(height: 17).padding(.horizontal, 6)
                 Button("Quit CopyCove") { NSApp.terminate(nil) }.buttonStyle(.plain)
             }.padding(.horizontal, 18).frame(height: 55)
@@ -113,13 +118,13 @@ struct SettingsView: View {
             }
             Divider()
             Toggle("Launch at login", isOn: Binding(get: { model.loginEnabled }, set: { model.changeLogin($0) }))
-            Toggle("Paste directly on Return", isOn: Binding(get: { model.directPaste }, set: {
+            Toggle("Paste directly", isOn: Binding(get: { model.directPaste }, set: {
                 if $0 { model.requestPaste() } else { model.directPaste = false }
             }))
             if model.directPaste && !model.canPaste {
                 Button("Request Accessibility access") { model.requestPaste() }
             }
-            note("Direct paste sends ⌘V to the previous app. It needs Accessibility access. Copy-only mode works without it.")
+            note("With Accessibility access, Return and queue shortcuts send ⌘V to the destination app. Without it, press ⌘V yourself after each copy.")
         }
     }
 
@@ -218,27 +223,75 @@ struct DialogView: View {
                     }
                 }
             } else {
-                Text("Keyboard shortcuts").font(.title2.bold())
-                shortcut(model.shortcutLabel, "Open or close history")
-                shortcut("↑ ↓", "Move between clips")
-                shortcut("Tab", "Next filter")
-                shortcut("↩", model.usePaste ? "Paste selection" : "Copy selection, then paste with ⌘V")
-                shortcut("⌘1–9", "\(model.actionLabel) a numbered result")
-                shortcut("⇧↩", "Combine text or links in selection order")
-                shortcut("⌘↩", "Copy without direct paste")
-                shortcut("⌘P", "Pin or unpin")
-                shortcut("⌘⌫", "Delete from history")
-                shortcut("⌘,", "Open settings")
-                HStack { Spacer(); Button("Done") { model.escape() } }
+                HStack(spacing: 10) {
+                    Text("Keyboard shortcuts").font(.title2.bold())
+                    Keycap("⌘/")
+                    Spacer()
+                    Button("Done") { model.escape() }.keyboardShortcut(.defaultAction)
+                }
+                Divider()
+                HStack(alignment: .top, spacing: 22) {
+                    navigation
+                    Divider()
+                    multiPaste
+                }
+                .font(.system(size: 12.5))
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(22).frame(width: 403)
+        .padding(22).frame(maxWidth: model.confirmation == nil ? 680 : 403)
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 15))
         .shadow(color: .black.opacity(0.22), radius: 20, y: 5)
     }
 
+    private var navigation: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading("Find a clip", icon: "magnifyingglass")
+            shortcut(model.shortcutLabel, "Open or close history")
+            shortcut("⌘F", "Focus search")
+            shortcut("↑ ↓", "Move between clips")
+            shortcut("Tab / ⇧Tab", "Next or previous filter")
+            shortcut("⌘1–9", "\(model.actionLabel) a numbered result")
+            shortcut("↩", "\(model.actionLabel) selection")
+            shortcut("⌘↩", "Always copy")
+            heading("Manage history", icon: "tray").padding(.top, 8)
+            shortcut("⌘P", "Pin or unpin")
+            shortcut("⌘⌫", "Delete when search is empty")
+            shortcut("⇧⌘P", model.paused ? "Resume capture" : "Pause capture")
+            shortcut("⌘,", "Open settings")
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var multiPaste: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            heading("Select and combine", icon: "square.stack")
+            shortcut("⇧↩", "Toggle clip and advance")
+            shortcut("⌘ Click", "Toggle a clip")
+            shortcut("⇧⌘1–9", "Toggle a numbered result")
+            shortcut("⇧⌘⌫", "Remove last selection")
+            shortcut("⌘R", "Reverse order")
+            shortcut("⌘J", "Cycle text separators")
+            shortcut("Esc", "Clear selection or go back")
+            heading("One at a time", icon: "list.number").padding(.top, 8)
+            shortcut("⌥↩", "Start queue and \(model.usePaste ? "paste" : "copy") first")
+            shortcut("⌃⇧V", "\(model.actionLabel) next while queued")
+            shortcut("⌘.", "Cancel queue in picker")
+            Text(model.usePaste ? "Move to each new field before pressing ⌃⇧V." :
+                 "Press ⌘V after each copy, including the first.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func heading(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon)
+            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.cove)
+            .padding(.bottom, 2).accessibilityAddTraits(.isHeader)
+    }
+
     private func shortcut(_ keys: String, _ label: String) -> some View {
-        HStack { Text(label); Spacer(); Keycap(keys) }
+        HStack { Text(label); Spacer(); Keycap(keys).fixedSize() }
+            .accessibilityElement(children: .combine)
     }
 
     private func description(for action: LibraryModel.Confirmation) -> String {

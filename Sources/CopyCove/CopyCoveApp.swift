@@ -31,6 +31,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     private var keys: Any?
     private var openingMenu = false
     private var generation = 0
+    private var sendingPaste = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -54,6 +55,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         panel.contentView = root
         model.statusChanged = { [weak self] in self?.updateStatus() }
         model.shortcut.onPress = { [weak self] in self?.toggle() }
+        model.queueShortcut.onPress = { [weak self] in self?.nextClip() }
         model.dismiss = { [weak self] in self?.hide() }
         model.didCopy = { [weak self] paste in self?.finish(paste: paste) }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -81,16 +83,37 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         return .terminateLater
     }
 
-    @objc private func screenSleeping(_ note: Notification) { hide() }
+    @objc private func screenSleeping(_ note: Notification) {
+        model.cancelQueue()
+        hide()
+    }
+
+    @objc private func nextClip() {
+        guard !sendingPaste, !model.queue.isEmpty else { return }
+        if !panel.isVisible {
+            target = NSWorkspace.shared.frontmostApplication
+            model.refreshPermissions()
+        } else if model.page != .history || !model.selection.batch.isEmpty {
+            NSSound.beep()
+            return
+        }
+        if !model.useNext() { NSSound.beep() }
+    }
 
     private func updateStatus() {
+        let queued = !model.queue.isEmpty
+        item.length = queued ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        item.button?.title = queued ? " \(model.queue.count)" : ""
+        item.button?.imagePosition = queued ? .imageLeading : .imageOnly
         let symbol = model.storageError != nil ? "exclamationmark.triangle" :
-            (model.paused ? "pause.circle" : "square.on.square")
+            (model.paused ? "pause.circle" : queued ? "square.stack" : "square.on.square")
         let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "CopyCove")
         icon?.isTemplate = true
         item.button?.image = icon
         let state = model.paused ? "Paused" : (model.shortcutAvailable ? model.shortcutLabel : "Shortcut in use")
-        item.button?.toolTip = "CopyCove · \(state)\nRight-click for options"
+        let next = model.queueShortcutAvailable ? "⌃⇧V" : "Open picker and press ⌥↩"
+        let detail = queued ? "\(model.queue.count) remaining · \(model.nextActionLabel) next · \(next)" : state
+        item.button?.toolTip = "CopyCove · \(detail)\nRight-click for options"
     }
 
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
@@ -106,6 +129,12 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         }
         add("Open CopyCove", #selector(openFromMenu))
         if !model.firstRun {
+            if !model.queue.isEmpty {
+                let hint = model.queueShortcutAvailable ? "   ⌃⇧V" : ""
+                add("\(model.nextActionLabel) Next (\(model.queue.count) left)\(hint)", #selector(nextClip))
+                add("Cancel Queue", #selector(cancelQueue))
+                menu.addItem(.separator())
+            }
             add(model.paused ? "Resume Capture" : "Pause Capture", #selector(togglePause))
             add("Settings…", #selector(openSettings))
         }
@@ -120,6 +149,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     @objc private func openFromMenu() { openPanel(nearIcon: true) }
     @objc private func openSettings() { openPanel(nearIcon: true, page: .settings) }
+    @objc private func cancelQueue() { model.cancelQueue() }
     @objc private func togglePause() { model.paused.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
 
@@ -177,7 +207,9 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             flashCopied()
             return
         }
+        sendingPaste = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.09) { [weak self] in
+            self?.sendingPaste = false
             guard let self, token == generation, !destination.isTerminated,
                   destination == NSWorkspace.shared.frontmostApplication,
                   NSPasteboard.general.changeCount == change,
@@ -199,6 +231,19 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.updateStatus() }
     }
 
+    private func editText(_ key: String) -> Bool {
+        guard let editor = panel.firstResponder as? NSTextView else { return false }
+        switch key {
+        case "a": editor.selectAll(nil)
+        case "c": editor.copy(nil)
+        case "x": editor.cut(nil)
+        case "v": editor.pasteAsPlainText(nil)
+        case "z": editor.undoManager?.undo()
+        default: return false
+        }
+        return true
+    }
+
     private func handle(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
@@ -206,27 +251,46 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         if code == 53 { model.escape(); return true }
         if modifiers == .command && key == "q" { quit(); return true }
+        if model.editingSeparator {
+            return modifiers == .command && editText(key)
+        }
+        if modifiers == .command && key == "/" && !model.firstRun && model.confirmation == nil {
+            if !event.isARepeat { model.showKeyboardHelp.toggle() }
+            return true
+        }
         if model.confirmation != nil || model.showKeyboardHelp { return false }
         guard !model.firstRun else { return false }
         if modifiers == .command && key == "," { model.page = .settings; return true }
         guard model.page == .history else { return false }
+        if modifiers == [.command, .shift] {
+            if key == "p" { if !event.isARepeat { model.paused.toggle() }; return true }
+            if code == 51 && !model.selection.batch.isEmpty {
+                model.selection.removeLast()
+                return true
+            }
+            if let digit = Int(event.characters(byApplyingModifiers: []) ?? ""),
+               (1...9).contains(digit), digit <= model.results.count {
+                if !event.isARepeat { model.toggleBatch(model.results[digit - 1]) }
+                return true
+            }
+        }
+        if modifiers == [.command, .option], code == 125 || code == 126,
+           let id = model.selection.id, model.selection.batch.contains(id) {
+            model.selection.moveInBatch(id, by: code == 125 ? 1 : -1)
+            return true
+        }
         if modifiers == .command {
             switch key {
+            case ".": model.cancelQueue()
+            case "r": if !event.isARepeat { model.selection.reverseBatch() }
+            case "j": model.cycleSeparator()
             case "p": if let selected = model.current { model.pin(selected) }
             case "f": model.focusToken += 1
-            case "a", "c", "x", "v", "z":
-                guard let editor = panel.firstResponder as? NSTextView else { return false }
-                switch key {
-                case "a": editor.selectAll(nil)
-                case "c": editor.copy(nil)
-                case "x": editor.cut(nil)
-                case "v": editor.pasteAsPlainText(nil)
-                default: editor.undoManager?.undo()
-                }
+            case "a", "c", "x", "v", "z": return editText(key)
             default:
                 if code == 51 {
                     if !model.search.isEmpty { return false }
-                    if let item = model.current, !model.searching { model.remove(item) }
+                    if let item = model.current, !model.searching, !event.isARepeat { model.remove(item) }
                 } else if code == 36 || code == 76 {
                     model.choose(copyOnly: true)
                 } else if let digit = Int(key), (1...9).contains(digit), digit <= model.results.count {
@@ -236,13 +300,12 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             return true
         }
         if code == 36 || code == 76 {
+            if event.isARepeat { return true }
             if modifiers == .shift, let selected = model.current {
-                guard selected.kind == .text || selected.kind == .link else {
-                    model.notice("Combine text and links only.")
-                    return true
-                }
-                model.toggleBatch(selected)
-                model.selection.move(1, in: model.results)
+                model.toggleBatch(selected, advance: true)
+            } else if modifiers == .option {
+                if model.selection.batch.isEmpty && !model.queue.isEmpty { nextClip() }
+                else { model.startQueue() }
             } else if modifiers.isEmpty { model.choose() }
             return true
         }

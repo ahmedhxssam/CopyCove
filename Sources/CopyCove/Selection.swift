@@ -17,7 +17,7 @@ enum Scope: String, CaseIterable {
 
 enum ClipSeparator: String, CaseIterable {
     case line = "New line", paragraph = "Blank line", space = "Space"
-    case comma = "Comma", tab = "Tab", none = "None"
+    case comma = "Comma", tab = "Tab", none = "None", custom = "Custom"
 
     var delimiter: String {
         switch self {
@@ -26,16 +26,19 @@ enum ClipSeparator: String, CaseIterable {
         case .space: return " "
         case .comma: return ", "
         case .tab: return "\t"
-        case .none: return ""
+        case .none, .custom: return ""
         }
     }
 }
 
 struct Selection {
     static let fileLimit = 256
+    static let customLimit = 64
 
     var id: UUID?
     var separator: ClipSeparator = .line
+    var customSeparator = ""
+    var delimiter: String { separator == .custom ? customSeparator : separator.delimiter }
     private(set) var batch: [UUID] = []
 
     mutating func reconcile(with results: [Clip], all: [Clip]) {
@@ -58,6 +61,13 @@ struct Selection {
         }
     }
 
+    mutating func moveInBatch(_ id: UUID, by offset: Int) {
+        guard let index = batch.firstIndex(of: id), offset != 0,
+              offset >= -index, offset < batch.count - index else { return }
+        batch.remove(at: index)
+        batch.insert(id, at: index + offset)
+    }
+
     mutating func reverseBatch() { batch.reverse() }
     mutating func removeLast() { _ = batch.popLast() }
     mutating func resetBatch() { batch.removeAll() }
@@ -78,7 +88,8 @@ struct Selection {
         case .text, .link:
             guard clips.allSatisfy({ $0.kind == .text || $0.kind == .link }) else { return nil }
             if clips.count == 1 { return first }
-            let text = clips.map(\.text).joined(separator: separator.delimiter)
+            guard delimiter.utf8.count <= Self.customLimit else { return nil }
+            let text = clips.map(\.text).joined(separator: delimiter)
             return Clip(kind: .text, text: text, source: "CopyCove")
         case .files:
             var paths: [String] = []

@@ -40,6 +40,43 @@ final class SelectionTests: XCTestCase {
         }
     }
 
+    func testCustomSeparatorPreservesInputAndChecksUTF8Limit() {
+        var picker = Selection()
+        let rows = [first, second]
+        picker.toggle(first)
+        picker.toggle(second)
+        picker.separator = .custom
+        for value in ["", ",", "  \t ", " → مرحبا\n", String(repeating: "🌊", count: 16)] {
+            picker.customSeparator = value
+            XCTAssertEqual(picker.delimiter, value)
+            XCTAssertEqual(picker.combined(in: rows)?.text, first.text + value + second.text)
+        }
+        picker.customSeparator += "!"
+        XCTAssertEqual(picker.customSeparator.utf8.count, 65)
+        XCTAssertNil(picker.combined(in: rows))
+        picker.separator = .line
+        XCTAssertEqual(picker.combined(in: rows)?.text, first.text + "\n" + second.text)
+        picker.separator = .custom
+        picker.removeLast()
+        XCTAssertEqual(picker.combined(in: rows), first)
+    }
+
+    func testMoveWithinBatchKeepsOtherClipsInOrderAndIgnoresInvalidMoves() {
+        var picker = Selection()
+        let rows = [first, second, files]
+        for item in rows { picker.toggle(item) }
+        picker.moveInBatch(first.id, by: -1)
+        picker.moveInBatch(files.id, by: 1)
+        picker.moveInBatch(UUID(), by: 1)
+        XCTAssertEqual(picker.ordered(in: rows), rows)
+        picker.moveInBatch(second.id, by: -1)
+        XCTAssertEqual(picker.ordered(in: rows), [second, first, files])
+        picker.moveInBatch(first.id, by: 1)
+        XCTAssertEqual(picker.ordered(in: rows), [second, files, first])
+        picker.moveInBatch(first.id, by: -2)
+        XCTAssertEqual(picker.ordered(in: rows), rows)
+    }
+
     func testMixedQueueKeepsNativeClipsAndCanReverseAndUndo() {
         let photo = Clip(kind: .image, imageData: Data([1]))
         let otherPhoto = Clip(kind: .image, imageData: Data([2]))

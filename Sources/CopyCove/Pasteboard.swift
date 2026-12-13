@@ -135,7 +135,7 @@ final class PasteboardMonitor {
         }
     }
 
-    private static let itemLimit = 256
+    private static let itemLimit = Selection.fileLimit
     private static let textLimit = 1_024 * 1_024
     private static let imageTypes: [NSPasteboard.PasteboardType] = [
         .png, NSPasteboard.PasteboardType("public.jpeg"), .tiff
