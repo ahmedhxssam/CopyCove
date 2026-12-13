@@ -119,7 +119,7 @@ struct UpdateSource: Sendable {
     // Release metadata alone is editable. Also match the hash emitted by a
     // successful main-branch build of this exact commit, before fetching the ZIP.
     private func verifyBuild(_ release: CopyCoveRelease) async throws {
-        let runs: Runs = try await api("actions/workflows/build.yml/runs?branch=main&head_sha=\(release.commit)&status=success&per_page=10")
+        let runs: Runs = try await api("actions/runs?branch=main&head_sha=\(release.commit)&status=success&per_page=10")
         let expected = "Publish v\(release.version) · sha256:\(release.digest)"
         for run in runs.workflowRuns.prefix(10) {
             guard run.id > 0, run.headSha == release.commit, run.headBranch == "main",

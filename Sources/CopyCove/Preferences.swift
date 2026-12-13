@@ -86,16 +86,16 @@ struct SettingsView: View {
             Divider()
             ScrollView {
                 HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
                         general
                         exceptions
                     }.frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 12) {
                         UpdateRow(updater: model.updater)
                         history
                         deletion
                     }.frame(maxWidth: .infinity)
-                }.padding(20)
+                }.padding(.horizontal, 18).padding(.vertical, 12)
             }
         }
         .toggleStyle(.switch).controlSize(.small)
@@ -206,10 +206,10 @@ struct SettingsView: View {
     }
 
     private func card<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
+        VStack(alignment: .leading, spacing: 9) {
             Text(title).font(.headline)
             content()
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(15)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(13)
             .background(.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 13))
             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.primary.opacity(0.08)))
     }

@@ -1,8 +1,8 @@
 # CopyCove
 
-**Copy a few things. Paste them in order.** A local clipboard history picker for macOS 14+ on Apple silicon and Intel. Press **⇧⌘V** to search, then **↩** to copy a result and **⌘V** to paste. No account, analytics, or network service.
+**Copy a few things. Paste them in order.** A local clipboard history picker for macOS 14+ on Apple silicon and Intel. Press **Shift + Command + V** to search, then **Return** to copy a result and **Command + V** to paste. Clipboard history works offline. No account or analytics.
 
-[**Download for Mac**](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg) · [Verify your download](#install) · [Build from source](#build-from-source) · [Keyboard shortcuts](#keyboard-shortcuts)
+[**Download for Mac**](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg) · [Verify your download](#install) · [Build from source](#build-from-source) · [Keyboard shortcuts](#keyboard-shortcuts) · [Updates](#updates) · [How it works](docs/how-it-works.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/batch-dark.png">
@@ -33,44 +33,52 @@ gh attestation verify CopyCove.dmg -R ahmedhxssam/CopyCove --source-ref refs/hea
 
 This verifies the file's origin in the project workflow. Apple notarization is a separate check. The installer leaves Gatekeeper and quarantine settings alone.
 
+## Updates
+
+**Coming from v1.2.0 or earlier?** Make sure **Keep encrypted history on disk** is on and there is no storage error if you want to keep clips. Quit CopyCove, open the [new DMG](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg), drag the app into the same Applications folder and choose **Replace**. Reopen the installed app. No uninstall is needed. If you built from source, you can instead rerun the [source installer](#build-from-source).
+
+**From v1.3.0 onward**, choose **Settings → Check for Updates** or right-click the menu bar icon. If a newer version is available, select **Download Update**, then **Install and Reopen**. Updates are optional. Only use this with your own writable copy of CopyCove in Applications or your home Applications folder. If your Mac prevents replacement, use the DMG instructions above. macOS may ask for permission to open the new version or access the Keychain.
+
+Restarting loses unsaved memory-only clips and any queue. Saved clips and pins live outside the app and remain subject to the retention settings. See [how updates work](docs/how-it-works.md#updates) for the verification steps.
+
 ## Paste several clips
 
-**One paste.** Copy three names separately, open **⇧⌘V** and press **⇧↩** three times. The list starts with the newest copy, so **⌘R** restores the original copy order. Choose **Join with → Comma** to get `Ava, Sam, Leo`. Press **↩**, then **⌘V**. The preview updates as you reorder or remove clips, even when you search or switch filters.
+**One paste.** Copy three names separately, open **Shift + Command + V** and press **Shift + Return** three times. The list starts with the newest copy, so **Command + R** restores the original copy order. Choose **Join with → Comma** to get `Ava, Sam, Leo`. Press **Return**, then **Command + V**. The preview updates as you reorder or remove clips, even when you search or switch filters.
 
-- Set a **Default separator** in Settings. Choose a new line, blank line, space, comma and space, tab, or no separator. **⇧⌘J** accepts a custom separator for the current picker session, including literal spaces, up to 64 UTF-8 bytes.
+- Set a **Default separator** in Settings. Choose a new line, blank line, space, comma and space, tab, or no separator. **Shift + Command + J** accepts a custom separator for the current picker session, including literal spaces, up to 64 UTF-8 bytes.
 - Combine file groups into one paste of up to 256 file references. Mixed formats, multiple images and larger file groups use the queue. Destinations decide how to handle files or images.
 
-**Separate fields.** Select clips in field order. Press **⌥↩** to copy the first one immediately, then **⌘V** to paste it. Move to the next field, press **⌃⇧V** to copy the next clip, then **⌘V**. Repeat at your own pace. Ordinary **⌘V** never advances the queue.
+**Separate fields.** Select clips in field order. Press **Option + Return** to copy the first one immediately, then **Command + V** to paste it. Move to the next field, press **Control + Shift + V** to copy the next clip, then **Command + V**. Repeat at your own pace. Ordinary **Command + V** never advances the queue.
 
-<img width="324" src="docs/indicator.png" alt="Three clips left. Control Shift V copies the next one, then Command V pastes it.">
+<img width="462" src="docs/indicator.png" alt="Three clips left. Control Shift V copies the next one, then Command V pastes it.">
 
 The menu bar shows how many clips remain. Starting in v1.2.0, a small indicator also shows the next shortcut near the bottom of the screen while the picker is closed. It leaves your destination focused, lets clicks pass through, and keeps clip contents hidden. Switch off **Settings → Show floating queue indicator** to use only the menu bar.
 
-If **⌃⇧V** is unavailable, use the right-click menu or reopen the picker and press **⌥↩** without selecting clips. Cancel via **⌘.** in the picker or **Cancel Queue** in the menu. A new picker output replaces the queue. It also ends after five minutes of inactivity, display sleep, session switch, quit, or removal of a pending clip. The current system clipboard stays in place when you cancel.
+If **Control + Shift + V** is unavailable, use the right-click menu or reopen the picker and press **Option + Return** without selecting clips. Cancel via **Command + Period** in the picker or **Cancel Queue** in the menu. A new picker output replaces the queue. It also ends after five minutes of inactivity, display sleep, session switch, quit, or removal of a pending clip. The current system clipboard stays in place when you cancel.
 
-**Optional direct paste.** In Settings, enable **Paste directly** and grant Accessibility access to have each action send **⌘V** for you. The destination is the app in front when you open the picker or request the next clip. If you switch apps or the clipboard changes before the keystroke, CopyCove skips it. Check the current clipboard before pasting manually. A queue advances on a successful clipboard write. The app cannot confirm that a destination accepted the paste.
+**Optional direct paste.** In Settings, enable **Paste directly** and grant Accessibility access to have each action send **Command + V** for you. The destination is the app in front when you open the picker or request the next clip. If you switch apps or the clipboard changes before the keystroke, CopyCove skips it. Check the current clipboard before pasting manually. A queue advances on a successful clipboard write. The app cannot confirm that a destination accepted the paste.
 
 ## Keyboard shortcuts
 
 | Keys | In the picker |
 | --- | --- |
-| ⇧⌘V | Open or close history from any app. Switch to ⌃⌥V in Settings if needed. |
-| ⌘/ | Show or hide the shortcut guide. |
-| ⌘F · ↑ ↓ | Focus search or move through results. Search text, source apps and paths. |
-| Tab · ⇧Tab | Cycle filters forward or backward. |
-| ↩ · ⌘↩ | Use the selection or force copy-only. Double-click uses one result. |
-| ⌘1–9 | Use that numbered result immediately. |
-| ⇧↩ | Select or deselect the highlighted clip, then advance. |
-| ⌥⌘1–9 · ⌘-click | Toggle a specific result without using it immediately. |
-| ⌘R · ⌥⌘↑ or ⌥⌘↓ | Reverse the order or move a highlighted selection up or down. |
-| ⇧⌘⌫ | Remove the last item in the selection. |
-| ⌘J · ⇧⌘J | Cycle separators or type a custom one. |
-| ⌥↩ · ⌃⇧V | Start a queue or use the next clip. The latter works globally only while queued. |
-| ⌘. | Cancel the queue. |
-| ⌘P · ⇧⌘P | Toggle pin or pause and resume capture. |
-| ⌘⌫ | Delete the highlighted clip from history when search is empty. |
-| Esc | Go back, clear the selection or search, or close the picker. |
-| ⌘, · ⌘Q | Open Settings or quit. |
+| Shift + Command + V | Open or close history from any app. Switch to Control + Option + V in Settings if needed. |
+| Command + Slash | Show or hide the shortcut guide. |
+| Command + F · Up Arrow or Down Arrow | Focus search or move through results. Search text, source apps and paths. |
+| Tab · Shift + Tab | Cycle filters forward or backward. |
+| Return · Command + Return | Use the selection or force copy-only. Double-click uses one result. |
+| Command + 1–9 | Use that numbered result immediately. |
+| Shift + Return | Select or deselect the highlighted clip, then advance. |
+| Option + Command + 1–9 · Command + Click | Toggle a specific result without using it immediately. |
+| Command + R · Option + Command + Up Arrow or Down Arrow | Reverse the order or move a highlighted selection up or down. |
+| Shift + Command + Delete | Remove the last item in the selection. |
+| Command + J · Shift + Command + J | Cycle separators or type a custom one. |
+| Option + Return · Control + Shift + V | Start a queue or use the next clip. The latter works globally only while queued. |
+| Command + Period | Cancel the queue. |
+| Command + P · Shift + Command + P | Toggle pin or pause and resume capture. |
+| Command + Delete | Delete the highlighted clip from history when search is empty. |
+| Escape | Go back, clear the selection or search, or close the picker. |
+| Command + Comma · Command + Q | Open Settings or quit. |
 
 <details>
 <summary>See the picker and keyboard guide</summary>
@@ -93,13 +101,19 @@ If **⌃⇧V** is unavailable, use the right-click menu or reopen the picker and
 
 CopyCove checks for clipboard changes about four times a second while running. It starts with the next copy and cannot recover previous clipboard contents. Very rapid changes, unsupported formats, and items copied while paused may be skipped.
 
+## Clear history
+
+Open **Settings → Clear history**. Choose **Clear unpinned** to keep pins or **Clear all** to include pins and locked history. Review the scope, click **Continue**, check the acknowledgment, then click the red delete button. **Cancel**, **Return** or **Escape** backs out. Clearing all ends the queue. It leaves the current Mac clipboard, original files, settings, Keychain key and backups alone. There is no undo. Check Settings for errors if removal is incomplete.
+
+Turning off **Keep encrypted history on disk** also requires two confirmations. It removes saved clips but keeps the current session in memory. Individual clip deletion, automatic expiry and reducing history limits work separately. Those actions can remove clips immediately.
+
 ## Privacy
 
-CopyCove uses no network API. If you enable persistence, it encrypts each clip and the index with AES-GCM using a random 256-bit key in your login Keychain. Data lives in `~/Library/Application Support/CopyCove/History`. A new build may trigger a Keychain prompt. Disabling saved history removes the on-disk history after confirmation and keeps the current session in memory. Clearing history leaves the system clipboard and original files untouched.
+History, search and paste run locally. When you request an update check or download, CopyCove contacts GitHub over HTTPS. GitHub receives normal request information such as the IP address. CopyCove sends no clipboard data, app list or search terms. If you enable persistence, it encrypts each clip and the index with AES-GCM using a random 256-bit key in your login Keychain. Data lives in `~/Library/Application Support/CopyCove/History`. A new build may trigger a Keychain prompt. Disabling saved history removes the on-disk history after confirmation and keeps the current session in memory. Clearing history leaves the system clipboard and original files untouched.
 
 **Pause before copying secrets.** The app skips several password managers and clipboard data marked concealed, transient, autogenerated or remote. Exclusions use the foreground app and available source metadata. Apps can omit those markers, and the foreground app can change between checks. Unmarked passwords and codes may be saved. Encrypted history does not protect an unlocked picker or the system clipboard. macOS services such as Universal Clipboard and backups operate independently.
 
-To uninstall, turn off Launch at Login and persistent history, quit CopyCove, and remove the app. You can remove the residual **CopyCove history** key in Keychain Access after deleting saved clips. Removing the key first makes the saved history unreadable.
+Removing just the app normally leaves saved history and preferences on your Mac. To remove clips too, turn off Launch at Login, pause capture, clear all history, verify removal, quit CopyCove and remove the app. You can remove the residual **CopyCove history** key in Keychain Access after deleting saved clips. Removing the key first makes the saved history unreadable.
 
 ## Build from source
 

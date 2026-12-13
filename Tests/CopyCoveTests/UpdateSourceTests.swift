@@ -22,7 +22,7 @@ final class UpdateSourceTests: XCTestCase {
                  "assets":[{"name":"CopyCove-macOS.zip","state":"uploaded","size":\(bytes.count),
                             "digest":"sha256:\(archiveDigest)","browser_download_url":"\(path)"}]}
                 """,
-            "\(base)/actions/workflows/build.yml/runs?branch=main&head_sha=\(sha)&status=success&per_page=10": """
+            "\(base)/actions/runs?branch=main&head_sha=\(sha)&status=success&per_page=10": """
                 {"workflow_runs":[{"id":123,"head_sha":"\(sha)","head_branch":"main","event":"push",
                   "path":".github/workflows/build.yml","status":"completed","conclusion":"success",
                   "repository":{"full_name":"ahmedhxssam/CopyCove"},

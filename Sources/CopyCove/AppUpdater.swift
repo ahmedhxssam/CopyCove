@@ -8,7 +8,16 @@ final class AppUpdater: ObservableObject {
     }
 
     @Published private(set) var phase = Phase.idle
-    let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    let current: String? = {
+        #if DEBUG
+        // XCTest hosts the offscreen previews. Its version belongs to Xcode.
+        if ProcessInfo.processInfo.environment["COPYCOVE_RENDER_FIXTURES"] == "1",
+           let version = try? String(contentsOfFile: "VERSION", encoding: .utf8) {
+            return version.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        #endif
+        return Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    }()
     private let source = UpdateSource()
     private var task: Task<Void, Never>?
     private(set) var reopenAfterQuit = false
