@@ -76,18 +76,41 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
         with:
           name: CopyCove
+      - name: Check the release archive
+        run: sha256sum -c CopyCove-macOS.zip.sha256
+      - name: Attest the tested archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: CopyCove-macOS.zip
       - name: Publish the tested archive and checksum
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.build.outputs.release }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
-          sha256sum -c CopyCove-macOS.zip.sha256
+          digest=$(sha256sum CopyCove-macOS.zip | cut -d' ' -f1)
+          cat > notes.md <<EOF
+          **[Install CopyCove](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#install)** on macOS 14 or newer. The ZIP works on Apple silicon and Intel.
+
+          This build is ad hoc signed and has no Apple notarization. Verify it before opening. You can also build locally from the tag \`$TAG\`.
+
+          **SHA-256** for \`CopyCove-macOS.zip\`
+
+          \`$digest\`
+
+          Check the build origin with GitHub CLI from the folder containing the original ZIP.
+
+          \`\`\`sh
+          gh attestation verify CopyCove-macOS.zip -R $GITHUB_REPOSITORY --source-digest $GITHUB_SHA
+          \`\`\`
+          EOF
           gh release create "$TAG" CopyCove-macOS.zip CopyCove-macOS.zip.sha256 \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "CopyCove $TAG" \
-            --notes 'For macOS 14 or newer, on Apple silicon and Intel. Unzip CopyCove-macOS.zip, move CopyCove.app to Applications, and open it. This build is ad hoc signed and has no Apple notarization. See the README for verification, a local build option and first launch instructions.'
+            --notes-file notes.md
