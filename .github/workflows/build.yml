@@ -43,6 +43,13 @@ jobs:
           ditto -x -k CopyCove-macOS.zip unpacked
           codesign --verify --strict unpacked/CopyCove.app
           xcrun lipo unpacked/CopyCove.app/Contents/MacOS/CopyCove -verify_arch arm64 x86_64
+      - name: Check installer failures, a local install and an update
+        run: |
+          bash scripts/test-install.sh
+          export HOME="$(mktemp -d "$RUNNER_TEMP/CopyCove Test.XXXXXXXX")"
+          bash Install.command --no-open
+          bash scripts/install.sh --no-open
+          codesign --verify --strict "$HOME/Applications/CopyCove.app"
       - name: Verify the packaged app starts on a fresh Mac
         run: |
           dist/unpacked/CopyCove.app/Contents/MacOS/CopyCove &

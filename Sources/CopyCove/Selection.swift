@@ -15,8 +15,27 @@ enum Scope: String, CaseIterable {
     }
 }
 
+enum ClipSeparator: String, CaseIterable {
+    case line = "New line", paragraph = "Blank line", space = "Space"
+    case comma = "Comma", tab = "Tab", none = "None"
+
+    var delimiter: String {
+        switch self {
+        case .line: return "\n"
+        case .paragraph: return "\n\n"
+        case .space: return " "
+        case .comma: return ", "
+        case .tab: return "\t"
+        case .none: return ""
+        }
+    }
+}
+
 struct Selection {
+    static let fileLimit = 256
+
     var id: UUID?
+    var separator: ClipSeparator = .line
     private(set) var batch: [UUID] = []
 
     mutating func reconcile(with results: [Clip], all: [Clip]) {
@@ -32,7 +51,6 @@ struct Selection {
     }
 
     mutating func toggle(_ item: Clip) {
-        guard item.kind == .text || item.kind == .link else { return }
         if let index = batch.firstIndex(of: item.id) {
             batch.remove(at: index)
         } else {
@@ -40,13 +58,38 @@ struct Selection {
         }
     }
 
+    mutating func reverseBatch() { batch.reverse() }
+    mutating func removeLast() { _ = batch.popLast() }
     mutating func resetBatch() { batch.removeAll() }
 
+    /// Resolve against the full history, never a filtered screen. If a clip
+    /// vanished before reconciliation, don't send a partial sequence.
+    func ordered(in items: [Clip]) -> [Clip] {
+        guard !batch.isEmpty else { return [] }
+        let lookup = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let clips = batch.compactMap { lookup[$0] }
+        return clips.count == batch.count ? clips : []
+    }
+
     func combined(in items: [Clip]) -> Clip? {
-        guard !batch.isEmpty else { return nil }
-        let lookup = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.text) })
-        let parts = batch.compactMap { lookup[$0] }
-        guard parts.count == batch.count else { return nil }
-        return Clip(kind: .text, text: parts.joined(separator: "\n"), source: "CopyCove")
+        let clips = ordered(in: items)
+        guard let first = clips.first else { return nil }
+        switch first.kind {
+        case .text, .link:
+            guard clips.allSatisfy({ $0.kind == .text || $0.kind == .link }) else { return nil }
+            if clips.count == 1 { return first }
+            let text = clips.map(\.text).joined(separator: separator.delimiter)
+            return Clip(kind: .text, text: text, source: "CopyCove")
+        case .files:
+            var paths: [String] = []
+            for clip in clips {
+                guard clip.kind == .files, !clip.paths.isEmpty,
+                      clip.paths.count <= Self.fileLimit - paths.count else { return nil }
+                paths.append(contentsOf: clip.paths)
+            }
+            return clips.count == 1 ? first : Clip(kind: .files, paths: paths, source: "CopyCove")
+        case .image:
+            return clips.count == 1 ? first : nil
+        }
     }
 }
