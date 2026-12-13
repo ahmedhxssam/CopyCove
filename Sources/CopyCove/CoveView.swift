@@ -76,8 +76,11 @@ struct CoveView: View {
                 case .history: picker
                 }
             }
-            .disabled(model.confirmation != nil || model.showKeyboardHelp)
-            if model.showKeyboardHelp || model.confirmation != nil {
+            .disabled(model.confirmation != nil || model.showKeyboardHelp || model.editingSeparator)
+            if model.editingSeparator {
+                Color.black.opacity(0.26).onTapGesture { model.escape() }
+                SeparatorEditor(model: model)
+            } else if model.showKeyboardHelp || model.confirmation != nil {
                 Color.black.opacity(0.26).onTapGesture { model.escape() }
                 DialogView(model: model)
             }
@@ -105,7 +108,7 @@ struct CoveView: View {
 
     private func refocus() {
         DispatchQueue.main.async {
-            if model.page == .history { focused = true }
+            if model.page == .history && !model.editingSeparator { focused = true }
         }
     }
 
@@ -113,8 +116,8 @@ struct CoveView: View {
         VStack(spacing: 0) {
             HStack(spacing: 11) {
                 Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(.secondary)
-                TextField("Search your clipboard", text: $model.search)
+                    .foregroundStyle(Color.cove)
+                TextField("Search clips, apps, or files", text: $model.search)
                     .font(.system(size: 19)).textFieldStyle(.plain)
                     .focused($focused).onAppear { refocus() }
                     .autocorrectionDisabled(true)
@@ -131,7 +134,7 @@ struct CoveView: View {
                     }
                     .padding(.horizontal, 9).frame(height: 27)
                     .background(.primary.opacity(0.05), in: Capsule())
-                }.buttonStyle(.plain).help(model.paused ? "Resume capture" : "Pause capture")
+                }.buttonStyle(.plain).help(model.paused ? "Resume capture   ⇧⌘P" : "Pause capture   ⇧⌘P")
                 IconAction(symbol: "gearshape", hint: "Settings   ⌘,") { model.page = .settings }
             }
             .padding(.horizontal, 19).frame(height: 60)
@@ -156,8 +159,25 @@ struct CoveView: View {
                     .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
                 }
                 Spacer()
-                Text("\(model.results.count) \(model.results.count == 1 ? "clip" : "clips")")
-                    .foregroundStyle(.secondary).font(.caption.monospacedDigit())
+                if !model.queue.isEmpty {
+                    if model.selection.batch.isEmpty {
+                        Button {
+                            model.useNext()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "square.stack")
+                                Text("\(model.queue.count) left · \(model.nextActionLabel) next")
+                                Keycap(model.queueShortcutAvailable ? "⌃⇧V" : "⌥↩")
+                            }.font(.system(size: 12, weight: .medium))
+                        }.buttonStyle(.plain).foregroundStyle(Color.cove)
+                    } else {
+                        Text("Queue · \(model.queue.count) left").font(.caption)
+                    }
+                    IconAction(symbol: "xmark.circle", hint: "Cancel queue   ⌘.") { model.cancelQueue() }
+                } else {
+                    Text("\(model.results.count) \(model.results.count == 1 ? "clip" : "clips")")
+                        .foregroundStyle(.secondary).font(.caption.monospacedDigit())
+                }
             }.padding(.horizontal, 14).frame(height: 43)
             if let issue = model.storageError {
                 warning(issue)
@@ -168,12 +188,16 @@ struct CoveView: View {
             }
             if model.loading {
                 ProgressView("Opening encrypted history…").frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if model.results.isEmpty {
+            } else if model.results.isEmpty && model.selection.batch.isEmpty {
                 empty
             } else {
                 HStack(spacing: 0) {
-                    rows
-                    if let item = model.current ?? model.results.first {
+                    if model.results.isEmpty { empty } else { rows }
+                    if !model.selection.batch.isEmpty {
+                        BatchView(model: model, clips: model.selectedClips)
+                            .frame(width: 338)
+                            .padding(.trailing, 12).padding(.bottom, 10)
+                    } else if let item = model.current ?? model.results.first {
                         PreviewView(item: item, model: model)
                             .frame(width: 312)
                             .padding(.trailing, 12)
@@ -239,36 +263,52 @@ struct CoveView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 7) {
-            IconAction(symbol: "keyboard", hint: "Keyboard shortcuts") { model.showKeyboardHelp = true }
+        let count = model.selection.batch.count
+        let onlyQueue = model.needsQueue
+        let blocked = (model.current == nil && count == 0) || model.searching || model.loading
+        return HStack(spacing: 7) {
+            IconAction(symbol: "keyboard", hint: "Keyboard shortcuts   ⌘/") { model.showKeyboardHelp = true }
             Divider().frame(height: 14).padding(.horizontal, 4)
-            if model.selection.batch.isEmpty {
+            if count == 0 {
                 Keycap("↑↓")
-                Text("Navigate")
-                Keycap("⇧↩").padding(.leading, 8)
-                Text("Combine")
-                if !model.usePaste {
-                    Keycap("⌘V").padding(.leading, 8)
-                    Text("Paste after copying")
-                }
+                Text("Move")
+                Keycap("⇧↩").padding(.leading, 6)
+                Text("Select multiple")
+                Keycap("⌘1–9").padding(.leading, 6)
+                Text(model.usePaste ? "Quick paste" : "Quick copy")
             } else {
-                Image(systemName: "square.stack.3d.up.fill").foregroundStyle(Color.cove)
-                Text("\(model.selection.batch.count) selected · Joined with new lines")
-                Button("Reset") { model.selection.resetBatch() }.buttonStyle(.link)
+                Keycap("⇧↩")
+                Text("Select")
+                if count > 1 {
+                    Keycap("⌘R").padding(.leading, 6)
+                    Text("Reverse")
+                }
+                Keycap("⇧⌘⌫").padding(.leading, 6)
+                Text("Undo last")
             }
             Spacer()
-            let count = model.selection.batch.count
+            if count > 1 && !onlyQueue {
+                Button { model.startQueue() } label: {
+                    HStack(spacing: 6) {
+                        Text("One at a time").fontWeight(.medium)
+                        Keycap("⌥↩")
+                    }.foregroundStyle(Color.ink).padding(.horizontal, 10).frame(height: 31)
+                    .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).disabled(blocked)
+                    .help("Start with the first clip, then use ⌃⇧V for the next")
+            } else if !model.usePaste && !onlyQueue {
+                Text("Then ⌘V to paste").padding(.trailing, 5)
+            }
             Button { model.choose() } label: {
                 HStack(spacing: 10) {
-                    Text(count == 0 ? model.actionLabel : "\(model.actionLabel) \(count) clips")
+                    Text(onlyQueue ? "Start queue" : count < 2 ? model.actionLabel : "\(model.actionLabel) \(count) clips")
                     Image(systemName: "return").font(.caption.bold())
                 }
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(nsColor: .windowBackgroundColor))
                 .padding(.horizontal, 14).frame(height: 31)
                 .background(Color.cove, in: RoundedRectangle(cornerRadius: 8))
             }
-            .buttonStyle(.plain)
-            .disabled((model.current == nil && count == 0) || model.searching || model.loading)
+            .buttonStyle(.plain).disabled(blocked)
         }.font(.system(size: 12)).foregroundStyle(.secondary)
             .padding(.horizontal, 15).frame(height: 50)
     }
@@ -312,13 +352,18 @@ private struct ClipRow: View {
                     Spacer(minLength: 0)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
+            if hovered {
+                IconAction(symbol: rank == nil ? "plus.circle" : "minus.circle",
+                           hint: rank == nil ? "Add to selection   ⇧↩" : "Remove from selection   ⇧↩") {
+                    model.toggleBatch(item)
+                }.foregroundStyle(Color.cove)
+            }
             if hovered || item.pinned {
                 IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin" : "Pin") {
                     model.pin(item)
                 }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
             } else if index < 9 {
-                Text("⌘\(index + 1)").font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary).frame(width: 28)
+                Keycap("⌘\(index + 1)").foregroundStyle(.secondary).frame(width: 28)
             }
         }
         .padding(.horizontal, 10).frame(height: 53)
@@ -329,9 +374,7 @@ private struct ClipRow: View {
         .contextMenu {
             Button("Copy") { model.choose(item, copyOnly: true) }
             if model.usePaste { Button("Paste") { model.choose(item) } }
-            if item.kind == .text || item.kind == .link {
-                Button(rank == nil ? "Add to combination" : "Remove from combination") { model.toggleBatch(item) }
-            }
+            Button(rank == nil ? "Add to selection" : "Remove from selection") { model.toggleBatch(item) }
             Button(item.pinned ? "Unpin" : "Pin") { model.pin(item) }
             Divider()
             Button("Delete from history", role: .destructive) { model.remove(item) }
@@ -340,6 +383,7 @@ private struct ClipRow: View {
 
     private var background: Color {
         if selected { return Color.cove.opacity(0.12) }
+        if rank != nil { return Color.cove.opacity(0.055) }
         return .primary.opacity(hovered ? 0.05 : 0)
     }
 
@@ -370,13 +414,9 @@ private struct PreviewView: View {
                 Text("PREVIEW").font(.system(size: 10.5, weight: .semibold)).tracking(1.2)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if item.kind == .text || item.kind == .link {
-                    let included = model.selection.batch.contains(item.id)
-                    IconAction(symbol: included ? "checkmark.circle.fill" : "plus.circle",
-                               hint: included ? "Remove from combination" : "Add to combination   ⇧↩") {
-                        model.toggleBatch(item)
-                    }.foregroundStyle(included ? Color.cove : Color.secondary)
-                }
+                IconAction(symbol: "plus.circle", hint: "Add to selection   ⇧↩") {
+                    model.toggleBatch(item)
+                }.foregroundStyle(Color.cove)
                 IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin   ⌘P" : "Pin   ⌘P") {
                     model.pin(item)
                 }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)

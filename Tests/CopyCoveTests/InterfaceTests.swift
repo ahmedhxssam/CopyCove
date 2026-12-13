@@ -40,9 +40,32 @@ final class InterfaceTests: XCTestCase {
         let frame = NSRect(x: 0, y: 0, width: 786, height: 492)
         let examples: [(String, ColorScheme, LibraryModel.Page)] = [
             ("light", .light, .history), ("dark", .dark, .history),
-            ("welcome", .light, .welcome), ("settings", .light, .settings)
+            ("welcome", .light, .welcome), ("settings", .light, .settings),
+            ("shortcuts", .light, .history), ("batch", .light, .history),
+            ("batch-dark", .dark, .history), ("mixed", .dark, .history),
+            ("custom", .light, .history)
         ]
         for (name, scheme, page) in examples {
+            model.selection = Selection()
+            model.presentFixture(clips)
+            model.showKeyboardHelp = name == "shortcuts"
+            model.editingSeparator = name == "custom"
+            if name == "mixed" {
+                [1, 2, 3].forEach { model.toggleBatch(clips[$0]) }
+            } else if name.hasPrefix("batch") || name == "custom" {
+                let stops = [
+                    Clip(kind: .text, text: "North Beach", source: "Messages", date: now.addingTimeInterval(-60)),
+                    clips[1],
+                    Clip(kind: .text, text: "Pier 39", source: "Maps", date: now.addingTimeInterval(-480)),
+                    clips[2],
+                    Clip(kind: .text, text: "Ferry Building", source: "Notes", date: now.addingTimeInterval(-900)),
+                    clips[3]
+                ]
+                model.presentFixture(stops)
+                [4, 2, 0].forEach { model.toggleBatch(stops[$0]) }
+                model.selection.separator = .comma
+                XCTAssertEqual(model.selection.combined(in: stops)?.text, "Ferry Building, Pier 39, North Beach")
+            }
             model.page = page
             let window = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
