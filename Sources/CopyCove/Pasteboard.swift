@@ -20,7 +20,7 @@ final class PasteboardMonitor {
 
     private let pasteboard: NSPasteboard
     private let foreground: () -> Source
-    private var lastChange: Int
+    private(set) var lastChange: Int
     private var timer: Timer?
 
     convenience init(pasteboard: NSPasteboard = .general) {

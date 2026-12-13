@@ -198,7 +198,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     private func finish(paste: Bool) {
         let destination = target
-        let change = NSPasteboard.general.changeCount
+        let change = model.monitor.lastChange
         hide()
         let token = generation
         // The nonactivating panel leaves the destination app in front. Never
@@ -212,10 +212,10 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
             self?.sendingPaste = false
             guard let self, token == generation, !destination.isTerminated,
                   destination == NSWorkspace.shared.frontmostApplication,
-                  NSPasteboard.general.changeCount == change,
                   AXIsProcessTrusted(),
                   let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false) else {
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false),
+                  NSPasteboard.general.changeCount == change else {
                 self?.flashCopied()
                 return
             }
@@ -263,21 +263,29 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         if modifiers == .command && key == "," { model.page = .settings; return true }
         guard model.page == .history else { return false }
         if modifiers == [.command, .shift] {
-            if key == "p" { if !event.isARepeat { model.paused.toggle() }; return true }
-            if code == 51 && !model.selection.batch.isEmpty {
-                model.selection.removeLast()
+            if key == "p" {
+                if !event.isARepeat { model.paused.toggle() }
                 return true
             }
+            if key == "j", !model.selection.batch.isEmpty, BatchFormat(model.selectedClips) == .text {
+                model.editingSeparator = true
+                return true
+            }
+            if code == 51 && !model.selection.batch.isEmpty {
+                if !event.isARepeat { model.selection.removeLast() }
+                return true
+            }
+        }
+        if modifiers == [.command, .option] {
             if let digit = Int(event.characters(byApplyingModifiers: []) ?? ""),
                (1...9).contains(digit), digit <= model.results.count {
                 if !event.isARepeat { model.toggleBatch(model.results[digit - 1]) }
                 return true
             }
-        }
-        if modifiers == [.command, .option], code == 125 || code == 126,
-           let id = model.selection.id, model.selection.batch.contains(id) {
-            model.selection.moveInBatch(id, by: code == 125 ? 1 : -1)
-            return true
+            if code == 125 || code == 126, let id = model.selection.id, model.selection.batch.contains(id) {
+                model.selection.moveInBatch(id, by: code == 125 ? 1 : -1)
+                return true
+            }
         }
         if modifiers == .command {
             switch key {

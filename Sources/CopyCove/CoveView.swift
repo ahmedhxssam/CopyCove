@@ -55,6 +55,7 @@ struct Keycap: View {
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text).font(.system(size: 11, weight: .medium, design: .rounded))
+            .monospacedDigit().lineLimit(1).fixedSize()
             .padding(.horizontal, 5).frame(minWidth: 20, minHeight: 19)
             .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
             .overlay(RoundedRectangle(cornerRadius: 5).stroke(.primary.opacity(0.08)))
@@ -297,7 +298,7 @@ struct CoveView: View {
                 }.buttonStyle(.plain).disabled(blocked)
                     .help("Start with the first clip, then use ⌃⇧V for the next")
             } else if !model.usePaste && !onlyQueue {
-                Text("Then ⌘V to paste").padding(.trailing, 5)
+                Text("Paste with ⌘V").padding(.trailing, 5)
             }
             Button { model.choose() } label: {
                 HStack(spacing: 10) {
@@ -363,7 +364,10 @@ private struct ClipRow: View {
                     model.pin(item)
                 }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
             } else if index < 9 {
-                Keycap("⌘\(index + 1)").foregroundStyle(.secondary).frame(width: 28)
+                let picking = !model.selection.batch.isEmpty
+                Keycap(picking ? "⌥⌘\(index + 1)" : "⌘\(index + 1)")
+                    .foregroundStyle(.secondary)
+                    .help(picking ? "Toggle this clip" : "Use this clip now")
             }
         }
         .padding(.horizontal, 10).frame(height: 53)
@@ -371,6 +375,7 @@ private struct ClipRow: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.cove.opacity(selected ? 0.25 : 0)))
         .onHover { hovered = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityValue(rank.map { "Selection number \($0)" } ?? "")
         .contextMenu {
             Button("Copy") { model.choose(item, copyOnly: true) }
             if model.usePaste { Button("Paste") { model.choose(item) } }

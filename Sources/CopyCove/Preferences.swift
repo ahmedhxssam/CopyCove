@@ -116,6 +116,11 @@ struct SettingsView: View {
             if !model.shortcutAvailable {
                 Text("Shortcut in use. Try the other one.").foregroundStyle(.orange)
             }
+            Picker("Default separator", selection: $model.defaultSeparator) {
+                ForEach(ClipSeparator.allCases.filter { $0 != .custom }, id: \.self) { option in
+                    Text(option.rawValue).tag(option)
+                }
+            }
             Divider()
             Toggle("Launch at login", isOn: Binding(get: { model.loginEnabled }, set: { model.changeLogin($0) }))
             Toggle("Paste directly", isOn: Binding(get: { model.directPaste }, set: {
@@ -266,15 +271,15 @@ struct DialogView: View {
         VStack(alignment: .leading, spacing: 6) {
             heading("Select and combine", icon: "square.stack")
             shortcut("⇧↩", "Toggle clip and advance")
-            shortcut("⌘ Click", "Toggle a clip")
-            shortcut("⇧⌘1–9", "Toggle a numbered result")
+            shortcut("⌥⌘↑ ↓", "Move selected clip in order")
+            shortcut("⌥⌘1–9", "Toggle a numbered result")
             shortcut("⇧⌘⌫", "Remove last selection")
             shortcut("⌘R", "Reverse order")
             shortcut("⌘J", "Cycle text separators")
-            shortcut("Esc", "Clear selection or go back")
+            shortcut("⇧⌘J", "Enter custom separator")
             heading("One at a time", icon: "list.number").padding(.top, 8)
             shortcut("⌥↩", "Start queue and \(model.usePaste ? "paste" : "copy") first")
-            shortcut("⌃⇧V", "\(model.actionLabel) next while queued")
+            shortcut("⌃⇧V", "\(model.nextActionLabel) next while queued")
             shortcut("⌘.", "Cancel queue in picker")
             Text(model.usePaste ? "Move to each new field before pressing ⌃⇧V." :
                  "Press ⌘V after each copy, including the first.")

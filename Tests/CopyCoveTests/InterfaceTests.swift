@@ -43,14 +43,16 @@ final class InterfaceTests: XCTestCase {
             ("welcome", .light, .welcome), ("settings", .light, .settings),
             ("shortcuts", .light, .history), ("batch", .light, .history),
             ("batch-dark", .dark, .history), ("mixed", .dark, .history),
-            ("custom", .light, .history)
+            ("custom", .light, .history), ("queue", .light, .history)
         ]
         for (name, scheme, page) in examples {
             model.selection = Selection()
             model.presentFixture(clips)
             model.showKeyboardHelp = name == "shortcuts"
             model.editingSeparator = name == "custom"
-            if name == "mixed" {
+            if name == "queue" {
+                model.presentFixture(clips, queued: Array(clips.prefix(4)))
+            } else if name == "mixed" {
                 [1, 2, 3].forEach { model.toggleBatch(clips[$0]) }
             } else if name.hasPrefix("batch") || name == "custom" {
                 let stops = [

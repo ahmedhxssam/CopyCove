@@ -23,6 +23,12 @@ final class LibraryModel: ObservableObject {
     @Published var search = "" { didSet { if search != oldValue { filter(reset: true) } } }
     @Published var scope: Scope = .all { didSet { if scope != oldValue { filter(reset: true) } } }
     @Published var selection = Selection()
+    @Published var defaultSeparator: ClipSeparator = .line {
+        didSet {
+            defaults.set(defaultSeparator.rawValue, forKey: "defaultSeparator")
+            selection.separator = defaultSeparator
+        }
+    }
     @Published private(set) var results: [Clip] = []
     @Published private(set) var history = History()
     @Published private(set) var searching = false
@@ -95,6 +101,10 @@ final class LibraryModel: ObservableObject {
 
     init() {
         defaults.register(defaults: ["limit": 200, "days": 7, "persist": true])
+        if let raw = defaults.string(forKey: "defaultSeparator"),
+           let preset = ClipSeparator(rawValue: raw), preset != .custom {
+            defaultSeparator = preset
+        }
         limit = defaults.integer(forKey: "limit")
         days = defaults.integer(forKey: "days")
         persist = defaults.bool(forKey: "persist")
@@ -110,7 +120,10 @@ final class LibraryModel: ObservableObject {
 
     #if DEBUG
     // A fixture never starts the monitor, registers the hotkey, or touches the vault.
-    func presentFixture(_ clips: [Clip]) {
+    func presentFixture(_ clips: [Clip], queued: [Clip] = []) {
+        queue = PasteQueue()
+        queue.start(afterFirstOf: queued)
+        queueShortcutAvailable = !queue.isEmpty
         page = .history
         history = History(items: clips)
         display(clips)
@@ -220,7 +233,7 @@ final class LibraryModel: ObservableObject {
         if !firstRun && !loading { monitor.poll(); prune() }
         page = firstRun ? .welcome : target
         refreshPermissions()
-        selection = Selection()
+        selection = Selection(separator: defaultSeparator)
         search = ""
         scope = .all
         filter(reset: true)
