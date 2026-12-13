@@ -6,8 +6,10 @@ import ApplicationServices
 /// Only the private serial queue may access the vault. Each operation completes
 /// before the next starts, including the shutdown barrier and disk deletion.
 private final class VaultQueue: @unchecked Sendable {
-    private let vault = Vault()
+    private let vault: Vault
     private let queue = DispatchQueue(label: "CopyCove.Vault", qos: .utility)
+
+    init(_ vault: Vault) { self.vault = vault }
 
     func async(_ operation: @escaping @Sendable (Vault) -> Void) {
         queue.async { [self] in operation(vault) }
@@ -49,7 +51,14 @@ final class LibraryModel: ObservableObject {
     @Published private(set) var loading = false
     @Published private(set) var storageError: String?
     @Published var message: String?
-    @Published var confirmation: Confirmation?
+    @Published var confirmation: Confirmation? {
+        didSet { finalConfirmation = false }
+    }
+    @Published private(set) var finalConfirmation = false
+    var canClearAll: Bool { !loading && !deleting && (!history.items.isEmpty || storageError != nil) }
+    var canClearUnpinned: Bool {
+        !loading && !deleting && !loadFailed && history.items.contains { !$0.pinned }
+    }
     @Published var shortcutAvailable = true
     @Published var loginEnabled = false
     @Published var canPaste = false
@@ -97,7 +106,8 @@ final class LibraryModel: ObservableObject {
     var didCopy: ((Bool) -> Void)?
     var dismiss: (() -> Void)?
     private let defaults: UserDefaults
-    private let io = VaultQueue()
+    private let io: VaultQueue
+    let updater = AppUpdater()
     @Published private(set) var deleting = false
     private var loadFailed = false
     private var diskVersion = 0
@@ -106,7 +116,7 @@ final class LibraryModel: ObservableObject {
     private var expiryTimer: Timer?
 
     var current: Clip? { results.first { $0.id == selection.id } }
-    var shortcutLabel: String { alternate ? "⌃⌥V" : "⇧⌘V" }
+    var shortcutLabel: String { alternate ? Keys.alternateHistory : Keys.openHistory }
     var usePaste: Bool { directPaste && canPaste }
     var actionLabel: String { usePaste ? "Paste" : "Copy" }
     var selectedClips: [Clip] { selection.ordered(in: history.items) }
@@ -115,8 +125,9 @@ final class LibraryModel: ObservableObject {
     var firstRun: Bool { !defaults.bool(forKey: "welcomed") }
 
     init(monitor: PasteboardMonitor = PasteboardMonitor(), defaults: UserDefaults = .standard,
-         queueShortcut: QueueShortcutBinding = GlobalShortcut(id: 2)) {
+         queueShortcut: QueueShortcutBinding = GlobalShortcut(id: 2), vault: Vault = Vault()) {
         self.monitor = monitor
+        self.io = VaultQueue(vault)
         self.defaults = defaults
         self.queueShortcut = queueShortcut
         defaults.register(defaults: ["limit": 200, "days": 7, "persist": true, "showQueueIndicator": true])
@@ -203,13 +214,14 @@ final class LibraryModel: ObservableObject {
     }
 
     func enableStorage() {
-        guard !loadFailed, !loading else { return }
+        guard !loadFailed, !loading, !deleting else { return }
         persist = true
         defaults.set(true, forKey: "persist")
         save()
     }
 
-    private func save(removing: Bool = false) {
+    private func save(deletion: Confirmation? = nil) {
+        let removing = deletion == .all || deletion == .disableStorage
         guard !loading, !deleting, removing || (persist && !loadFailed) else { return }
         if removing { deleting = true }
         diskVersion += 1
@@ -227,13 +239,18 @@ final class LibraryModel: ObservableObject {
                     storageError = nil
                     if removing {
                         loadFailed = false
-                        persist = false
-                        defaults.set(false, forKey: "persist")
-                        notice("Saved history removed. New clips stay in memory.")
+                        if deletion == .disableStorage {
+                            persist = false
+                            defaults.set(false, forKey: "persist")
+                            notice("Saved history removed. New clips stay in memory.")
+                        } else {
+                            notice("All CopyCove history deleted.")
+                        }
                     }
                 case .failure:
+                    if removing { loadFailed = true }
                     storageError = removing
-                        ? "Couldn’t remove saved clips. Check access, then try again."
+                        ? "Deletion incomplete. Saved clips may remain. Check disk access and try again."
                         : "Couldn’t save changes. Older clips may remain on disk. Check Keychain and disk access."
                 }
                 statusChanged?()
@@ -250,6 +267,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func show(_ target: Page = .history) {
+        confirmation = nil
         if !firstRun && !loading { monitor.poll(); prune() }
         page = firstRun ? .welcome : target
         refreshPermissions()
@@ -305,6 +323,7 @@ final class LibraryModel: ObservableObject {
     }
 
     private func receive(_ item: Clip) {
+        guard !deleting else { return }
         history.insert(item)
         changed()
     }
@@ -344,15 +363,41 @@ final class LibraryModel: ObservableObject {
         changed()
     }
 
+    private var deletionAllowed: Bool {
+        guard !loading, !deleting else { return false }
+        switch confirmation {
+        case .all: return canClearAll
+        case .unpinned: return canClearUnpinned
+        case .disableStorage: return persist
+        case nil: return false
+        }
+    }
+
+    func reviewDeletion() {
+        guard deletionAllowed else { return }
+        finalConfirmation = true
+    }
+
     func confirm() {
-        guard let choice = confirmation, !loading else { return }
+        guard finalConfirmation, deletionAllowed, let choice = confirmation else { return }
         confirmation = nil
         switch choice {
-        case .all, .unpinned:
-            history.clear(keepingPinned: choice == .unpinned)
+        case .all:
+            // Delete the on-disk vault explicitly, even if it could not be
+            // unlocked at launch. Queue this after all outstanding saves.
+            monitor.ignoreCurrentChange()
+            cancelQueue()
+            history.clear(keepingPinned: false)
+            search = ""
+            selection = Selection(separator: defaultSeparator)
+            filter(reset: true)
+            save(deletion: .all)
+        case .unpinned:
+            monitor.ignoreCurrentChange()
+            history.clear(keepingPinned: true)
             changed()
         case .disableStorage:
-            save(removing: true)
+            save(deletion: .disableStorage)
         }
     }
 
@@ -393,7 +438,7 @@ final class LibraryModel: ObservableObject {
         let order = selection.batch
         guard order.count > 1 else {
             if !queue.isEmpty && order.isEmpty { useNext() }
-            else { notice("Select at least two clips with ⇧↩.") }
+            else { notice("Select at least two clips with \(Keys.toggleSelection).") }
             return
         }
         monitor.poll()

@@ -54,6 +54,10 @@ final class PasteboardMonitor {
 
     deinit { stop() }
 
+    /// Discard pending observations at the instant of a confirmed clear.
+    /// Never change the system clipboard as a side effect of clearing history.
+    func ignoreCurrentChange() { lastChange = pasteboard.changeCount }
+
     func poll() {
         guard !paused else { return }
         let change = pasteboard.changeCount

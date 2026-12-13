@@ -40,11 +40,13 @@ final class InterfaceTests: XCTestCase {
         let examples: [(String, ColorScheme, LibraryModel.Page)] = [
             ("light", .light, .history), ("dark", .dark, .history),
             ("welcome", .light, .welcome), ("settings", .light, .settings),
+            ("review", .light, .settings), ("confirm", .dark, .settings),
             ("shortcuts", .light, .history), ("batch", .light, .history),
             ("batch-dark", .dark, .history), ("mixed", .dark, .history),
             ("custom", .light, .history), ("queue", .light, .history)
         ]
         for (name, scheme, page) in examples {
+            model.confirmation = nil
             model.selection = Selection()
             model.presentFixture(clips)
             model.showKeyboardHelp = name == "shortcuts"
@@ -68,6 +70,10 @@ final class InterfaceTests: XCTestCase {
                 XCTAssertEqual(model.selection.combined(in: stops)?.text, "Ferry Building, Pier 39, North Beach")
             }
             model.page = page
+            if name == "review" || name == "confirm" {
+                model.confirmation = .all
+                if name == "confirm" { model.reviewDeletion() }
+            }
             try render(CoveView(model: model)
                 .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 19)),
                 size: page.panelSize, scheme: scheme, output: output, name: name)

@@ -14,12 +14,15 @@ struct BatchView: View {
                 Text("Paste order").font(.system(size: 13, weight: .semibold))
                 Text("\(clips.count)").monospacedDigit().foregroundStyle(.secondary)
                 Spacer()
-                IconAction(symbol: "arrow.up.arrow.down", hint: "Reverse order   ⌘R") {
+                IconAction(symbol: "arrow.uturn.backward", hint: "Remove last selection   \(Keys.undoSelection)") {
+                    model.selection.removeLast()
+                }
+                IconAction(symbol: "arrow.up.arrow.down", hint: "Reverse order   \(Keys.reverse)") {
                     model.selection.reverseBatch()
                 }.disabled(clips.count < 2)
                 Divider().frame(height: 14)
                 Button("Clear") { model.selection.resetBatch() }
-                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Clear selection   Esc")
+                    .buttonStyle(.plain).foregroundStyle(.secondary).help("Clear selection   \(Keys.escape)")
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -41,7 +44,7 @@ struct BatchView: View {
                 HStack {
                     Text("Join with").foregroundStyle(.secondary)
                     Spacer()
-                    Keycap("⌘J").foregroundStyle(.secondary)
+                    Keycap(Keys.separator).foregroundStyle(.secondary)
                     separatorMenu
                 }
                 ScrollView {
@@ -63,8 +66,8 @@ struct BatchView: View {
                     .foregroundStyle(.secondary)
             }
             if clips.count > 1 {
-                Text(model.usePaste ? "In a queue, ⌃⇧V pastes the next clip."
-                     : "In a queue, ⌃⇧V copies the next clip. Paste with ⌘V.")
+                Text(model.usePaste ? "Queue · \(Keys.next) pastes the next clip."
+                     : "Next · \(Keys.next)     Paste · \(Keys.paste)")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -110,7 +113,7 @@ struct BatchView: View {
             }
         } label: {
             Text(model.selection.separator.rawValue)
-        }.fixedSize().help("Next separator   ⌘J\nCustom separator   ⇧⌘J")
+        }.fixedSize().help("Next separator   \(Keys.separator)\nCustom separator   \(Keys.customSeparator)")
     }
 
     private var preview: String {

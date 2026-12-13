@@ -15,17 +15,20 @@ struct WelcomeView: View {
                 Text("Copy a few things.\nPaste them in order.")
                     .font(.system(size: 22, weight: .medium)).foregroundStyle(.secondary)
                 Spacer()
-                Label("Stays on your Mac", systemImage: "lock.shield")
+                Label("History stays on this Mac", systemImage: "lock.shield")
                     .foregroundStyle(Color.cove).font(.callout.weight(.medium))
+                Text("When you check for updates, CopyCove contacts GitHub without sending your clips.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }.frame(width: 220, alignment: .leading).padding(.vertical, 24)
             VStack(alignment: .leading, spacing: 14) {
                 Text("Your first paste").font(.title2.bold())
-                tip("1", "Copy with ⌘C", "Capture begins after you choose Start CopyCove.")
+                tip("1", "Copy with \(Keys.copy)", "Capture starts when you choose Start CopyCove.")
                 tip("2", model.shortcutAvailable ? "Open history with \(model.shortcutLabel)" : "Open history from the menu bar",
-                    model.shortcutAvailable ? "Type to search or use ↑ and ↓ to pick a clip." :
+                    model.shortcutAvailable ? "Type to search or use the Up and Down Arrow keys." :
                         "Click the stacked squares. Change the shortcut in Settings.")
-                tip("3", "Press Return to copy, then ⌘V to paste", "Direct paste is optional in Settings.")
-                tip("4", "For multiple clips, select each with ⇧↩", "Join them with a separator or use ⌥↩ to start a queue.")
+                tip("3", "Press Return to copy, then \(Keys.paste) to paste", "Direct paste is optional in Settings.")
+                tip("4", "Select several clips with \(Keys.toggleSelection)", "Join them or start a queue with \(Keys.queue).")
                 Divider()
                 Toggle("Remember clips after quitting", isOn: $save)
                     .toggleStyle(.switch).controlSize(.small).font(.body.weight(.medium))
@@ -71,11 +74,11 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 9) {
-                IconAction(symbol: "chevron.left", hint: "Back   Esc") { model.escape() }
+                IconAction(symbol: "chevron.left", hint: "Back   \(Keys.escape)") { model.escape() }
                 Text("Settings").font(.system(size: 18, weight: .semibold))
                 Spacer()
                 Button { model.showKeyboardHelp = true } label: {
-                    HStack { Text("Keyboard shortcuts"); Keycap("⌘/") }
+                    HStack { Text("Keyboard shortcuts"); Keycap(Keys.help) }
                 }.buttonStyle(.plain).foregroundStyle(Color.cove)
                 Divider().frame(height: 17).padding(.horizontal, 6)
                 Button("Quit CopyCove") { NSApp.terminate(nil) }.buttonStyle(.plain)
@@ -88,6 +91,7 @@ struct SettingsView: View {
                         exceptions
                     }.frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 16) {
+                        UpdateRow(updater: model.updater)
                         history
                         deletion
                     }.frame(maxWidth: .infinity)
@@ -110,9 +114,9 @@ struct SettingsView: View {
     private var general: some View {
         card("General") {
             Picker("Open history", selection: $model.alternate) {
-                Text("⇧⌘V").tag(false)
-                Text("⌃⌥V").tag(true)
-            }.pickerStyle(.segmented).frame(maxWidth: .infinity)
+                Text(Keys.openHistory).tag(false)
+                Text(Keys.alternateHistory).tag(true)
+            }.pickerStyle(.menu)
             if !model.shortcutAvailable {
                 Text("Shortcut in use. Try the other one.").foregroundStyle(.orange)
             }
@@ -130,7 +134,7 @@ struct SettingsView: View {
             if model.directPaste && !model.canPaste {
                 Button("Request Accessibility access") { model.requestPaste() }
             }
-            note("With Accessibility access, Return and queue shortcuts send ⌘V to the destination app. Without it, press ⌘V yourself after each copy.")
+            note("Direct paste uses Accessibility to paste into the active app. Otherwise, press \(Keys.paste) after each copy.")
         }
     }
 
@@ -188,11 +192,11 @@ struct SettingsView: View {
         card("Clear history") {
             HStack {
                 Button("Clear unpinned…") { model.confirmation = .unpinned }
-                    .disabled(!model.history.items.contains { !$0.pinned })
+                    .disabled(!model.canClearUnpinned)
                 Button("Clear all…", role: .destructive) { model.confirmation = .all }
-                    .disabled(model.history.items.isEmpty)
+                    .disabled(!model.canClearAll)
             }.disabled(model.loading || model.deleting)
-            note("Clearing history leaves the current Mac clipboard and original files alone.")
+            note("Both options ask twice. The Mac clipboard and original files stay unchanged.")
         }
     }
 
@@ -216,74 +220,82 @@ struct DialogView: View {
     @ObservedObject var model: LibraryModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        Group {
             if let action = model.confirmation {
-                Text(action == .disableStorage ? "Remove saved history?" : "Clear history?")
-                    .font(.title2.bold())
-                Text(description(for: action)).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer()
-                    Button("Cancel") { model.escape() }
-                    Button(action == .disableStorage ? "Remove saved history" : "Clear", role: .destructive) {
-                        model.confirm()
-                    }
-                }
+                DeletionPrompt(model: model, action: action)
+                    .padding(22).frame(maxWidth: 440)
             } else {
-                HStack(spacing: 10) {
-                    Text("Keyboard shortcuts").font(.title2.bold())
-                    Keycap("⌘/")
-                    Spacer()
-                    Button("Done") { model.escape() }.keyboardShortcut(.defaultAction)
-                }
-                Divider()
-                HStack(alignment: .top, spacing: 22) {
-                    navigation
-                    Divider()
-                    multiPaste
-                }
-                .font(.system(size: 12.5))
-                .fixedSize(horizontal: false, vertical: true)
+                guide
             }
         }
-        .padding(22).frame(maxWidth: model.confirmation == nil ? 680 : 403)
         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 15))
         .shadow(color: .black.opacity(0.22), radius: 20, y: 5)
     }
 
+    private var guide: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Text("Keyboard shortcuts").font(.title2.bold())
+                Keycap(Keys.help)
+                Spacer()
+                Button("Done") { model.escape() }.keyboardShortcut(.defaultAction)
+            }
+            Divider()
+            ScrollView {
+                HStack(alignment: .top, spacing: 16) {
+                    navigation
+                    Divider()
+                    multiPaste
+                }
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .frame(maxWidth: 698, maxHeight: 422)
+    }
+
     private var navigation: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             heading("Find a clip", icon: "magnifyingglass")
-            shortcut(model.shortcutLabel, "Open or close history")
-            shortcut("⌘F", "Focus search")
-            shortcut("↑ ↓", "Move between clips")
-            shortcut("Tab / ⇧Tab", "Next or previous filter")
-            shortcut("⌘1–9", "\(model.actionLabel) a numbered result")
-            shortcut("↩", "\(model.actionLabel) selection")
-            shortcut("⌘↩", "Always copy")
-            heading("Manage history", icon: "tray").padding(.top, 8)
-            shortcut("⌘P", "Pin or unpin")
-            shortcut("⌘⌫", "Delete when search is empty")
-            shortcut("⇧⌘P", model.paused ? "Resume capture" : "Pause capture")
-            shortcut("⌘,", "Open settings")
+            shortcut(model.shortcutAvailable ? model.shortcutLabel : "Menu bar", "Open or close history")
+            shortcut(Keys.search, "Focus search")
+            shortcut(Keys.move, "Move between clips")
+            shortcut(Keys.filter, "Next or previous filter")
+            shortcut(Keys.numbered, "\(model.actionLabel) by number")
+            shortcut(Keys.use, "\(model.actionLabel) selection")
+            shortcut(Keys.copyOnly, "Always copy")
+            heading("Manage history", icon: "tray").padding(.top, 6)
+            shortcut(Keys.pin, "Pin or unpin")
+            shortcut(Keys.delete, "Delete if search is empty")
+            shortcut(Keys.pause, model.paused ? "Resume capture" : "Pause capture")
+            shortcut(Keys.settings, "Open settings")
+            shortcut(Keys.escape, "Go back or close")
+            shortcut(Keys.quit, "Quit CopyCove")
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var multiPaste: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             heading("Select and combine", icon: "square.stack")
-            shortcut("⇧↩", "Toggle clip and advance")
-            shortcut("⌥⌘↑ ↓", "Move selected clip in order")
-            shortcut("⌥⌘1–9", "Toggle a numbered result")
-            shortcut("⇧⌘⌫", "Remove last selection")
-            shortcut("⌘R", "Reverse order")
-            shortcut("⌘J", "Cycle text separators")
-            shortcut("⇧⌘J", "Enter custom separator")
-            heading("One at a time", icon: "list.number").padding(.top, 8)
-            shortcut("⌥↩", "Start queue and \(model.usePaste ? "paste" : "copy") first")
-            shortcut("⌃⇧V", "\(model.nextActionLabel) next while queued")
-            shortcut("⌘.", "Cancel queue in picker")
-            Text(model.usePaste ? "Move to each new field before pressing ⌃⇧V." :
-                 "Press ⌘V after each copy, including the first.")
+            shortcut(Keys.toggleSelection, "Toggle and advance")
+            shortcut(Keys.selectNumbered, "Toggle by number")
+            shortcut("Command + Click", "Toggle with mouse")
+            shortcut(Keys.reorder, "Reorder with arrows")
+            shortcut(Keys.undoSelection, "Remove last pick")
+            shortcut(Keys.reverse, "Reverse order")
+            shortcut(Keys.separator, "Cycle separators")
+            shortcut(Keys.customSeparator, "Custom separator")
+            heading("One at a time", icon: "list.number").padding(.top, 6)
+            shortcut(Keys.queue, "Start with selected clips")
+            if !model.queue.isEmpty && !model.queueShortcutAvailable {
+                shortcut(Keys.queue, "\(model.nextActionLabel) next in the picker")
+            } else {
+                shortcut(Keys.next, "\(model.nextActionLabel) next while queued")
+            }
+            shortcut(Keys.cancelQueue, "Cancel queue in picker")
+            Text(model.usePaste ? "Move to the next field before advancing." :
+                 "Press \(Keys.paste) after each copy, including the first.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -296,15 +308,77 @@ struct DialogView: View {
     }
 
     private func shortcut(_ keys: String, _ label: String) -> some View {
-        HStack { Text(label); Spacer(); Keycap(keys).fixedSize() }
+        HStack(spacing: 4) { Text(label); Spacer(minLength: 0); Keycap(keys) }
             .accessibilityElement(children: .combine)
     }
+}
 
-    private func description(for action: LibraryModel.Confirmation) -> String {
+@MainActor
+private struct DeletionPrompt: View {
+    @ObservedObject var model: LibraryModel
+    let action: LibraryModel.Confirmation
+    @State private var acknowledged = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(model.finalConfirmation ? "Step 2 of 2" : "Step 1 of 2",
+                  systemImage: model.finalConfirmation ? "exclamationmark.triangle" : "trash")
+                .font(.callout.bold())
+                .foregroundStyle(model.finalConfirmation ? Color.red : Color.cove)
+            Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            Text(scope).fixedSize(horizontal: false, vertical: true)
+            if model.finalConfirmation {
+                // A second click in the Continue button's location cannot delete anything.
+                Toggle("I understand that CopyCove cannot undo this.", isOn: $acknowledged)
+                    .toggleStyle(.checkbox)
+            } else {
+                Text("This leaves the Mac clipboard, original files and backups unchanged.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel") { model.escape() }.keyboardShortcut(.defaultAction)
+                if model.finalConfirmation {
+                    Button(destructiveLabel, role: .destructive) {
+                        guard acknowledged else { return }
+                        model.confirm()
+                    }
+                    .buttonStyle(.borderedProminent).tint(.red)
+                    .disabled(!acknowledged || model.loading || model.deleting)
+                } else {
+                    Button("Continue…") { model.reviewDeletion() }
+                        .disabled(model.loading || model.deleting)
+                }
+            }
+        }
+    }
+
+    private var title: String {
         switch action {
-        case .all: return "All clips, including pins, will be deleted from history. This cannot be undone."
-        case .unpinned: return "Only your pinned clips will remain. This cannot be undone."
-        case .disableStorage: return "This deletes the saved history on disk, including any locked clips. Clips already in memory stay available until you quit."
+        case .all: return model.finalConfirmation ? "Permanently delete all history?" : "Clear all history?"
+        case .unpinned: return model.finalConfirmation ? "Permanently delete unpinned clips?" : "Clear unpinned clips?"
+        case .disableStorage: return model.finalConfirmation ? "Permanently delete saved history?" : "Turn off saved history?"
+        }
+    }
+
+    private var scope: String {
+        switch action {
+        case .all:
+            return "CopyCove will delete every clip in memory and on disk, including pins and locked history. Any active queue will end."
+        case .unpinned:
+            return "CopyCove will delete all unpinned clips. Your pins will stay. A queue containing a deleted clip will end."
+        case .disableStorage:
+            return "CopyCove will turn off saving and delete its history on disk, including saved pins and locked clips. Clips already in memory can still be used until you quit."
+        }
+    }
+
+    private var destructiveLabel: String {
+        switch action {
+        case .all: return "Delete all history"
+        case .unpinned: return "Delete unpinned clips"
+        case .disableStorage: return "Delete saved history"
         }
     }
 }

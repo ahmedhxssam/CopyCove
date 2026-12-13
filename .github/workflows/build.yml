@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 25
     outputs:
       release: ${{ steps.version.outputs.release }}
+      zip_digest: ${{ steps.archive.outputs.digest }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -36,10 +37,12 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
       - name: Build and verify the universal app
+        id: archive
         run: |
           bash scripts/package.sh
           cd dist
           shasum -a 256 -c CopyCove-macOS.zip.sha256
+          echo "digest=$(awk '{print $1}' CopyCove-macOS.zip.sha256)" >> "$GITHUB_OUTPUT"
           ditto -x -k CopyCove-macOS.zip unpacked
           codesign --verify --strict unpacked/CopyCove.app
           xcrun lipo unpacked/CopyCove.app/Contents/MacOS/CopyCove -verify_arch arm64 x86_64
@@ -95,6 +98,7 @@ jobs:
           echo "release=v$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
   release:
+    name: Publish ${{ needs.build.outputs.release }} · sha256:${{ needs.build.outputs.zip_digest }}
     needs: build
     if: needs.build.outputs.release != '' && github.ref_type == 'branch' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
@@ -130,7 +134,11 @@ jobs:
 
           ![Drag CopyCove to Applications](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/docs/installer.png)
 
-          **Multi-paste** · Open with **⇧⌘V**, select with **⇧↩**, and press **⌘J** for separators or **⌥↩** for a queue. The floating indicator shows how many clips are left and which keys to press next. Press **⌘/** for [all shortcuts](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#keyboard-shortcuts).
+          **Updating from v1.2 or earlier?** Quit CopyCove, drag the new app into the same Applications folder and choose **Replace**. Encrypted history stays in place. Memory-only clips disappear on quit. For future updates use **Settings → Check for Updates**.
+
+          **Clear history** now asks twice and requires an acknowledgment before deletion. You can also keep your pins and clear just the unpinned clips.
+
+          **Multi-paste** · Open with **Shift + Command + V**, select with **Shift + Return**, and press **Command + J** for separators or **Option + Return** for a queue. Press **Command + Slash** for [all shortcuts](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#keyboard-shortcuts).
 
           **SHA-256**
 

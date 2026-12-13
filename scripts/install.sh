@@ -83,5 +83,5 @@ SWIFT
 echo "Installed $target"
 if [[ "$launch" == yes ]]; then
     open "$target" || fail "Open $target manually. For a trusted build, see https://support.apple.com/102445"
-    echo "Look for the stacked squares in your menu bar. The default shortcut is ⇧⌘V."
+    echo "Look for the stacked squares in your menu bar. The default shortcut is Shift + Command + V."
 fi

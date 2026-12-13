@@ -10,8 +10,18 @@ struct CopyCoveApp {
         if let id = Bundle.main.bundleIdentifier,
            let existing = NSRunningApplication.runningApplications(withBundleIdentifier: id)
             .first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
-            _ = existing.activate(options: [])
-            return
+            let args = ProcessInfo.processInfo.arguments
+            if let flag = args.firstIndex(of: "--after-update"), args.indices.contains(flag + 1),
+               args[flag + 1] == String(existing.processIdentifier) {
+                let limit = Date().addingTimeInterval(3)
+                while !existing.isTerminated && Date() < limit {
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                }
+            }
+            if !existing.isTerminated {
+                _ = existing.activate(options: [])
+                return
+            }
         }
         let delegate = CoveDelegate()
         app.setActivationPolicy(.accessory)
@@ -55,6 +65,10 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         root.sizingOptions = []
         panel.contentView = root
         model.pageChanged = { [weak self] page in self?.resizePanel(for: page) }
+        model.updater.canRestart = { [weak self] in
+            guard let model = self?.model else { return false }
+            return !model.loading && !model.deleting && model.storageError == nil && model.confirmation == nil
+        }
         model.statusChanged = { [weak self] in self?.updateStatus() }
         model.shortcut.onPress = { [weak self] in self?.toggle() }
         model.queueShortcut.onPress = { [weak self] in self?.nextClip() }
@@ -81,7 +95,10 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         hide()
         if let keys { NSEvent.removeMonitor(keys) }
-        model.shutdown { sender.reply(toApplicationShouldTerminate: true) }
+        model.shutdown { [weak self] in
+            self?.model.updater.finishShutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
         return .terminateLater
     }
 
@@ -120,7 +137,7 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         icon?.isTemplate = true
         item.button?.image = icon
         let state = model.paused ? "Paused" : (model.shortcutAvailable ? model.shortcutLabel : "Shortcut in use")
-        let next = model.queueShortcutAvailable ? "⌃⇧V" : "Open picker and press ⌥↩"
+        let next = model.queueShortcutAvailable ? Keys.next : "Open picker and press \(Keys.queue)"
         let detail = queued ? "\(model.queue.count) remaining · \(model.nextActionLabel) next · \(next)" : state
         item.button?.toolTip = "CopyCove · \(detail)\nRight-click for options"
     }
@@ -139,13 +156,14 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         add("Open CopyCove", #selector(openFromMenu))
         if !model.firstRun {
             if !model.queue.isEmpty {
-                let hint = model.queueShortcutAvailable ? "   ⌃⇧V" : ""
+                let hint = model.queueShortcutAvailable ? "   \(Keys.next)" : ""
                 add("\(model.nextActionLabel) Next (\(model.queue.count) left)\(hint)", #selector(nextClip))
                 add("Cancel Queue", #selector(cancelQueue))
                 menu.addItem(.separator())
             }
             add(model.paused ? "Resume Capture" : "Pause Capture", #selector(togglePause))
             add("Settings…", #selector(openSettings))
+            add("Check for Updates…", #selector(checkForUpdates))
         }
         menu.addItem(.separator())
         add("Quit CopyCove", #selector(quit))
@@ -158,6 +176,10 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
 
     @objc private func openFromMenu() { openPanel(nearIcon: true) }
     @objc private func openSettings() { openPanel(nearIcon: true, page: .settings) }
+    @objc private func checkForUpdates() {
+        openSettings()
+        model.updater.check()
+    }
     @objc private func cancelQueue() { model.cancelQueue() }
     @objc private func togglePause() { model.paused.toggle() }
     @objc private func quit() { NSApp.terminate(nil) }
@@ -271,6 +293,10 @@ private final class CoveDelegate: NSObject, NSApplicationDelegate, NSWindowDeleg
         let code = event.keyCode
         if let editor = panel.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         if code == 53 { model.escape(); return true }
+        if model.confirmation != nil && (code == 36 || code == 76) {
+            if !event.isARepeat { model.escape() }
+            return true
+        }
         if modifiers == .command && key == "q" { quit(); return true }
         if model.editingSeparator {
             return modifiers == .command && editText(key)

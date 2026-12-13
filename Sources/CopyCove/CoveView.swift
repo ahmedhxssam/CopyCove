@@ -141,7 +141,7 @@ struct CoveView: View {
                     .font(.system(size: 17)).textFieldStyle(.plain)
                     .focused($focused).onAppear { refocus() }
                     .autocorrectionDisabled(true)
-                    .help("Search clipboard   ⌘F")
+                    .help("Search clipboard   \(Keys.search)")
                     .accessibilityLabel("Search by content, app or file name")
                 if model.searching { ProgressView().controlSize(.small) }
                 if !model.search.isEmpty {
@@ -155,8 +155,8 @@ struct CoveView: View {
                     }
                     .padding(.horizontal, 9).frame(height: 25)
                     .background((model.paused ? Color.orange : Color.cove).opacity(0.095), in: Capsule())
-                }.buttonStyle(.plain).help(model.paused ? "Resume capture   ⇧⌘P" : "Pause capture   ⇧⌘P")
-                IconAction(symbol: "gearshape", hint: "Settings   ⌘,") { model.page = .settings }
+                }.buttonStyle(.plain).help(model.paused ? "Resume capture   \(Keys.pause)" : "Pause capture   \(Keys.pause)")
+                IconAction(symbol: "gearshape", hint: "Settings   \(Keys.settings)") { model.page = .settings }
             }
             .padding(.leading, 16).padding(.trailing, 12).frame(height: 50)
             Divider()
@@ -178,7 +178,7 @@ struct CoveView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                    .help("\(scope.rawValue)   Tab / ⇧Tab")
+                    .help("\(scope.rawValue)   \(Keys.filter)")
                 }
                 Spacer()
                 if !model.queue.isEmpty {
@@ -189,13 +189,13 @@ struct CoveView: View {
                             HStack(spacing: 4) {
                                 Image(systemName: "square.stack")
                                 Text("\(model.queue.count) left · \(model.nextActionLabel) next")
-                                Keycap(model.queueShortcutAvailable ? "⌃⇧V" : "⌥↩")
+                                Keycap(Keys.advance(available: model.queueShortcutAvailable))
                             }.font(.system(size: 12, weight: .medium))
                         }.buttonStyle(.plain).foregroundStyle(Color.cove)
                     } else {
                         Text("Queue · \(model.queue.count) left").font(.caption)
                     }
-                    IconAction(symbol: "xmark.circle", hint: "Cancel queue   ⌘.") { model.cancelQueue() }
+                    IconAction(symbol: "xmark.circle", hint: "Cancel queue   \(Keys.cancelQueue)") { model.cancelQueue() }
                 } else {
                     Text("\(model.results.count) \(model.results.count == 1 ? "clip" : "clips")")
                         .foregroundStyle(.secondary).font(.caption.monospacedDigit())
@@ -206,7 +206,7 @@ struct CoveView: View {
             } else if !model.shortcutAvailable {
                 warning("Shortcut unavailable. Choose the alternate in Settings.")
             } else if model.directPaste && !model.canPaste {
-                warning("Direct paste needs Accessibility. Press Return to copy, then ⌘V to paste.")
+                warning("Direct paste needs Accessibility. Copy with Return, then paste with \(Keys.paste).")
             }
             if model.loading {
                 ProgressView("Opening encrypted history…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -271,7 +271,7 @@ struct CoveView: View {
                 .font(.title3.weight(.semibold))
             Text(isEmpty
                  ? (model.paused ? "Resume capture to start saving new copies." :
-                    "Copy something with ⌘C. Press \(model.shortcutLabel) to find it here.")
+                    "Copy with \(Keys.copy). Press \(model.shortcutLabel) to find it here.")
                  : "Try a different search or filter.")
                 .foregroundStyle(.secondary)
             if !isEmpty {
@@ -290,51 +290,47 @@ struct CoveView: View {
             Button { model.showKeyboardHelp = true } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "keyboard").font(.system(size: 15))
-                    Keycap("⌘/")
+                    Keycap(Keys.help)
                 }.frame(height: 28).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Keyboard shortcuts   ⌘/").accessibilityLabel("Keyboard shortcuts")
+            }.buttonStyle(.plain).help("Keyboard shortcuts   \(Keys.help)").accessibilityLabel("Keyboard shortcuts")
             Divider().frame(height: 15).padding(.horizontal, 3)
+            Keycap(Keys.toggleSelection)
+            Text("Select")
             if count == 0 {
-                Keycap("↑↓")
-                Text("Move")
-                Keycap("⇧↩").padding(.leading, 6)
-                Text("Select")
-                Keycap("⌘1–9").padding(.leading, 6)
-                Text(model.usePaste ? "Quick paste" : "Quick copy")
-            } else {
-                Keycap("⇧↩")
-                Text("Select")
-                if count > 1 {
-                    Keycap("⌘R").padding(.leading, 6)
-                    Text("Reverse")
-                }
-                Keycap("⇧⌘⌫").padding(.leading, 6)
-                Text("Undo last")
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Keycap(Keys.move)
+                        Text("Move")
+                    }.fixedSize().padding(.leading, 5)
+                    Color.clear.frame(width: 0, height: 1)
+                }.layoutPriority(-1)
             }
-            Spacer()
+            Spacer(minLength: 2)
             if count > 1 && !onlyQueue {
                 Button { model.startQueue() } label: {
                     HStack(spacing: 6) {
                         Text("One at a time").fontWeight(.medium)
-                        Keycap("⌥↩")
+                        Keycap(Keys.queue)
                     }.foregroundStyle(Color.ink).padding(.horizontal, 10).frame(height: 31)
                     .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
                 }.buttonStyle(.plain).disabled(blocked)
-                    .help("Start with the first clip, then use ⌃⇧V for the next")
+                    .help("Start with the first clip, then use \(Keys.next) for the next")
             } else if !model.usePaste && !onlyQueue {
-                Text("Paste with ⌘V").padding(.trailing, 4)
+                Text("Paste with \(Keys.paste)").padding(.trailing, 4)
             }
             Button { model.choose() } label: {
                 HStack(spacing: 10) {
                     Text(onlyQueue ? "Start queue" : count < 2 ? model.actionLabel : "\(model.actionLabel) \(count) clips")
-                    Image(systemName: "return").font(.caption.bold())
+                    Text(Keys.use).font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .padding(.horizontal, 5).frame(height: 19)
+                        .background(Color(nsColor: .windowBackgroundColor).opacity(0.16), in: RoundedRectangle(cornerRadius: 5))
                 }
                 .font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(nsColor: .windowBackgroundColor))
                 .padding(.horizontal, 14).frame(height: 31)
                 .background(Color.cove, in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain).disabled(blocked)
-        }.font(.system(size: 12)).foregroundStyle(.secondary)
+        }.font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             .padding(.leading, 15).padding(.trailing, 10).frame(height: 44)
             .background(.primary.opacity(0.018))
     }
@@ -373,26 +369,27 @@ private struct ClipRow: View {
                                      : item.date.formatted(.relative(presentation: .numeric, unitsStyle: .abbreviated)))
                                     .lineLimit(1)
                             }
+                            Spacer(minLength: 2)
+                            if !hovered && !item.pinned && index < 9 {
+                                let picking = !model.selection.batch.isEmpty
+                                Keycap(Keys.result(String(index + 1), selecting: picking))
+                                    .help(picking ? "Toggle this clip" : "Use this clip now")
+                            }
                         }.font(.system(size: 11)).foregroundStyle(.secondary)
+                            .frame(height: 19)
                     }
-                    Spacer(minLength: 0)
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
             if hovered {
                 IconAction(symbol: rank == nil ? "plus.circle" : "minus.circle",
-                           hint: rank == nil ? "Add to selection   ⇧↩" : "Remove from selection   ⇧↩") {
+                           hint: rank == nil ? "Add to selection   \(Keys.toggleSelection)" : "Remove from selection   \(Keys.toggleSelection)") {
                     model.toggleBatch(item)
                 }.foregroundStyle(Color.cove)
             }
             if hovered || item.pinned {
-                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin" : "Pin") {
+                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin   \(Keys.pin)" : "Pin   \(Keys.pin)") {
                     model.pin(item)
                 }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
-            } else if index < 9 {
-                let picking = !model.selection.batch.isEmpty
-                Keycap(picking ? "⌥⌘\(index + 1)" : "⌘\(index + 1)")
-                    .foregroundStyle(.secondary)
-                    .help(picking ? "Toggle this clip" : "Use this clip now")
             }
         }
         .padding(.horizontal, 9).frame(height: 48)
@@ -447,13 +444,13 @@ private struct PreviewView: View {
                 Text(details).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(.secondary).padding(.leading, 6).help(details)
                 Spacer(minLength: 4)
-                IconAction(symbol: "plus.circle", hint: "Add to selection   ⇧↩") {
+                IconAction(symbol: "plus.circle", hint: "Add to selection   \(Keys.toggleSelection)") {
                     model.toggleBatch(item)
                 }.foregroundStyle(Color.cove)
-                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin   ⌘P" : "Pin   ⌘P") {
+                IconAction(symbol: item.pinned ? "pin.fill" : "pin", hint: item.pinned ? "Unpin   \(Keys.pin)" : "Pin   \(Keys.pin)") {
                     model.pin(item)
                 }.foregroundStyle(item.pinned ? Color.cove : Color.secondary)
-                IconAction(symbol: "trash", hint: "Delete from history   ⌘⌫") { model.remove(item) }
+                IconAction(symbol: "trash", hint: "Delete from history   \(Keys.delete)") { model.remove(item) }
                     .foregroundStyle(.secondary)
             }
             Group {

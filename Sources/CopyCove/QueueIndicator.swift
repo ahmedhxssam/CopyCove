@@ -11,7 +11,7 @@ struct QueueIndicatorView: View {
 
     var size: NSSize {
         let extra: CGFloat = remaining >= 1_000 ? 28 : remaining >= 100 ? 14 : 0
-        return NSSize(width: (action == "Copy" ? 324 : 232) + extra, height: 44)
+        return NSSize(width: (action == "Copy" ? 462 : 310) + extra, height: 44)
     }
 
     var body: some View {
@@ -24,11 +24,11 @@ struct QueueIndicatorView: View {
             Divider().frame(height: 16)
             Spacer(minLength: 1)
             Text(shortcutAvailable ? "\(action) next" : "In history")
-            Keycap(shortcutAvailable ? "⌃⇧V" : "⌥↩")
+            Keycap(Keys.advance(available: shortcutAvailable))
             if action == "Copy" {
                 Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
                 Text("Paste")
-                Keycap("⌘V")
+                Keycap(Keys.paste)
             }
         }
         .font(.system(size: 12, weight: .medium))
