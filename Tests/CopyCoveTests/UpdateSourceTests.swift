@@ -4,11 +4,11 @@ import XCTest
 
 final class UpdateSourceTests: XCTestCase {
     private let sha = String(repeating: "a", count: 40)
-    private let hash = "54aa26920a59889309ecb98b189772a90eb2ab8693624a92d9cec4657c957c23"
+    private let archiveDigest = "54aa26920a59889309ecb98b189772a90eb2ab8693624a92d9cec4657c957c23"
     private let bytes = Data("Test CopyCove archive".utf8)
 
     private var release: CopyCoveRelease {
-        CopyCoveRelease(version: "1.10.0", digest: hash, size: bytes.count, commit: sha)
+        CopyCoveRelease(version: "1.10.0", digest: archiveDigest, size: bytes.count, commit: sha)
     }
 
     // Only synthetic, exact endpoint matches. An unexpected network attempt fails the test.
@@ -20,7 +20,7 @@ final class UpdateSourceTests: XCTestCase {
             "\(base)/releases/latest": """
                 {"draft":false,"prerelease":false,"tag_name":"v1.10.0","target_commitish":"\(sha)",
                  "assets":[{"name":"CopyCove-macOS.zip","state":"uploaded","size":\(bytes.count),
-                            "digest":"sha256:\(hash)","browser_download_url":"\(path)"}]}
+                            "digest":"sha256:\(archiveDigest)","browser_download_url":"\(path)"}]}
                 """,
             "\(base)/actions/workflows/build.yml/runs?branch=main&head_sha=\(sha)&status=success&per_page=10": """
                 {"workflow_runs":[{"id":123,"head_sha":"\(sha)","head_branch":"main","event":"push",
@@ -29,7 +29,7 @@ final class UpdateSourceTests: XCTestCase {
                   "head_repository":{"full_name":"ahmedhxssam/CopyCove"}}]}
                 """,
             "\(base)/actions/runs/123/jobs": """
-                {"jobs":[{"name":"Publish v1.10.0 · sha256:\(hash)","run_id":123,"head_sha":"\(sha)",
+                {"jobs":[{"name":"Publish v1.10.0 · sha256:\(archiveDigest)","run_id":123,"head_sha":"\(sha)",
                           "status":"completed","conclusion":"success"}]}
                 """
         ]
@@ -65,7 +65,7 @@ final class UpdateSourceTests: XCTestCase {
             ("\"draft\":false", "\"draft\":true"), ("\"prerelease\":false", "\"prerelease\":true"),
             ("v1.10.0", "v1.10.0-beta"), ("v1.10.0", "v01.10.0"), ("v1.10.0", "v1.10.0/../2"),
             ("https://github.com/", "https://untrusted.invalid/"), ("uploaded", "pending"),
-            (sha, "main"), ("sha256:", "sha1:"), (hash, String(repeating: "Z", count: 64)),
+            (sha, "main"), ("sha256:", "sha1:"), (archiveDigest, String(repeating: "Z", count: 64)),
             ("\"size\":\(bytes.count)", "\"size\":67108865")
         ] {
             do {
@@ -79,7 +79,7 @@ final class UpdateSourceTests: XCTestCase {
         for (old, new) in [
             ("push", "pull_request"), ("main", "other"), ("ahmedhxssam/CopyCove", "other/CopyCove"),
             ("build.yml", "other.yml"), ("success", "skipped"), ("\"run_id\":123", "\"run_id\":234"),
-            ("Publish v1.10.0", "Publish v1.9.0"), (hash, String(repeating: "c", count: 64)),
+            ("Publish v1.10.0", "Publish v1.9.0"), (archiveDigest, String(repeating: "c", count: 64)),
             (sha, String(repeating: "d", count: 40))
         ] {
             do {
@@ -94,7 +94,7 @@ final class UpdateSourceTests: XCTestCase {
             XCTFail("Unexpected network request")
             return Data()
         }
-        let invalid = CopyCoveRelease(version: "1.3.0", digest: hash, size: 12, commit: sha + "&branch=test")
+        let invalid = CopyCoveRelease(version: "1.3.0", digest: archiveDigest, size: 12, commit: sha + "&branch=test")
         do {
             _ = try await source.archive(for: invalid)
             XCTFail("Accepted a malformed commit")
