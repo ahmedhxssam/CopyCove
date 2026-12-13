@@ -1,43 +1,80 @@
 # CopyCove
 
-**A clipboard history picker for Mac.** Copy a few things with **⌘C**, press **⇧⌘V**, and search for the one you want. Press **Return** to put it back on your clipboard, then **⌘V** to paste. CopyCove runs in the menu bar, with no account, analytics, or network service.
+**Copy a few things. Paste them in order.** A local clipboard history picker for macOS 14+ on Apple silicon and Intel. Press **⇧⌘V** to search, then **↩** to copy a result and **⌘V** to paste. No account, analytics, or network service.
 
-[Download for Mac](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove-macOS.zip) · [Releases and checksums](https://github.com/ahmedhxssam/CopyCove/releases) · [Build from source](#build-from-source) · [MIT license](LICENSE)
+[**Download for Mac**](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg) · [Verify your download](#install) · [Build from source](#build-from-source) · [Keyboard shortcuts](#keyboard-shortcuts)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/batch-dark.png">
+  <img width="786" src="docs/batch.png" alt="Three clips selected in reverse copy order with a live comma-separated preview of Ferry Building, Pier 39, North Beach">
+</picture>
+
+## Install
+
+**The public app is ad hoc signed and has no Apple notarization.** macOS may block the first launch. Prefer to compile it yourself? [Use the tagged source installer](#build-from-source).
+
+1. Download [CopyCove.dmg](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove.dmg) from the [official release](https://github.com/ahmedhxssam/CopyCove/releases/latest). Quit any running copy before updating.
+2. Verify the original download. In Terminal, run `shasum -a 256 ~/Downloads/CopyCove.dmg` and compare the full result's hash with **CopyCove.dmg** on the release page. Stop if it differs. GitHub CLI users can also verify [build provenance](#verify-the-build).
+3. Open the disk image, drag **CopyCove** to **Applications**, eject the image and open the app from Applications. The [ZIP](https://github.com/ahmedhxssam/CopyCove/releases/latest/download/CopyCove-macOS.zip) contains the same app if you prefer to extract it yourself.
+4. If macOS says the developer can't be verified, only proceed if you trust the source and have verified the download. After the first attempt, go to **System Settings → Privacy & Security → Open Anyway** for CopyCove and confirm. Follow [Apple’s guidance](https://support.apple.com/en-us/102445). Stop for damage or malware warnings.
+5. Choose whether to keep encrypted history, then select **Start CopyCove**. Capture starts with your next copy. If macOS asks for clipboard access, only grant it if you want to save copies.
+
+### Verify the build
+
+Starting with v1.1.0, GitHub Actions attests both release downloads. From the download folder, use a current [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify). The release notes also give a command pinned to that release's commit. Use `CopyCove-macOS.zip` in place of `CopyCove.dmg` for the ZIP.
+
+```sh
+gh attestation verify CopyCove.dmg -R ahmedhxssam/CopyCove --source-ref refs/heads/main --signer-workflow ahmedhxssam/CopyCove/.github/workflows/build.yml
+```
+
+This verifies the file's origin in the project workflow. Apple notarization is a separate check. The installer leaves Gatekeeper and quarantine settings alone.
+
+## Paste several clips
+
+**One paste.** Copy three names separately, open **⇧⌘V** and press **⇧↩** three times. The list starts with the newest copy, so **⌘R** restores the original copy order. Choose **Join with → Comma** to get `Ava, Sam, Leo`. Press **↩**, then **⌘V**. The preview updates as you reorder or remove clips, even when you search or switch filters.
+
+- Set a **Default separator** in Settings. Choose a new line, blank line, space, comma and space, tab, or no separator. **⇧⌘J** accepts a custom separator for the current picker session, including literal spaces, up to 64 UTF-8 bytes.
+- Combine file groups into one paste of up to 256 file references. Mixed formats, multiple images and larger file groups use the queue. Destinations decide how to handle files or images.
+
+**Separate fields.** Select clips in field order. Press **⌥↩** to copy the first one immediately, then **⌘V** to paste it. Move to the next field, press **⌃⇧V** to copy the next clip, then **⌘V**. Repeat at your own pace. Ordinary **⌘V** never advances the queue.
+
+The menu bar count shows how many remain. If **⌃⇧V** is unavailable, use the right-click menu or reopen the picker and press **⌥↩** without selecting clips. Cancel via **⌘.** in the picker or **Cancel Queue** in the menu. A new picker output replaces the queue. It also ends after five minutes of inactivity, display sleep, session switch, quit, or removal of a pending clip. The current system clipboard stays in place when you cancel.
+
+**Optional direct paste.** In Settings, enable **Paste directly** and grant Accessibility access to have each action send **⌘V** for you. The destination is the app in front when you open the picker or request the next clip. If you switch apps or the clipboard changes before the keystroke, CopyCove skips it. Check the current clipboard before pasting manually. A queue advances on a successful clipboard write. The app cannot confirm that a destination accepted the paste.
+
+## Keyboard shortcuts
+
+| Keys | In the picker |
+| --- | --- |
+| ⇧⌘V | Open or close history from any app. Switch to ⌃⌥V in Settings if needed. |
+| ⌘/ | Show or hide the shortcut guide. |
+| ⌘F · ↑ ↓ | Focus search or move through results. Search text, source apps and paths. |
+| Tab · ⇧Tab | Cycle filters forward or backward. |
+| ↩ · ⌘↩ | Use the selection or force copy-only. Double-click uses one result. |
+| ⌘1–9 | Use that numbered result immediately. |
+| ⇧↩ | Select or deselect the highlighted clip, then advance. |
+| ⌥⌘1–9 · ⌘-click | Toggle a specific result without using it immediately. |
+| ⌘R · ⌥⌘↑ or ⌥⌘↓ | Reverse the order or move a highlighted selection up or down. |
+| ⇧⌘⌫ | Remove the last item in the selection. |
+| ⌘J · ⇧⌘J | Cycle separators or type a custom one. |
+| ⌥↩ · ⌃⇧V | Start a queue or use the next clip. The latter works globally only while queued. |
+| ⌘. | Cancel the queue. |
+| ⌘P · ⇧⌘P | Toggle pin or pause and resume capture. |
+| ⌘⌫ | Delete the highlighted clip from history when search is empty. |
+| Esc | Go back, clear the selection or search, or close the picker. |
+| ⌘, · ⌘Q | Open Settings or quit. |
+
+<details>
+<summary>See the picker and keyboard guide</summary>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/dark.png">
   <img width="786" src="docs/light.png" alt="CopyCove with recent clips on the left and a pinned note in the preview pane">
 </picture>
 
-## Install
+<img width="786" src="docs/shortcuts.png" alt="Keyboard guide for navigation, selection, history and queues">
 
-Requires macOS 14 Sonoma or later. The universal build supports Apple silicon and Intel.
-
-1. Get **CopyCove-macOS.zip** from [Releases](https://github.com/ahmedhxssam/CopyCove/releases). Extract the ZIP, move **CopyCove.app** to Applications, and open it.
-2. Choose whether to keep encrypted history after quitting. Click **Start CopyCove**. If macOS asks for clipboard access, allow it only if you want CopyCove to capture future copies.
-3. Copy two items in another app. Click the stacked squares in the menu bar or press **⇧⌘V**. Pick the older item and press **Return**, then **⌘V**.
-
-The downloadable build has a local ad hoc signature and no Apple notarization. macOS may prevent it from opening. Read [Apple’s instructions for opening trusted apps](https://support.apple.com/en-us/102445) or build it locally. To check the archive, download the matching checksum into the same folder, then run `shasum -a 256 -c CopyCove-macOS.zip.sha256` in that folder.
-
-## Try combining copies
-
-Copy a title, a link and a note separately. Open CopyCove and **⌘-click** them in the order you want. The numbered badges show the order. Press **Return** to combine the three clips with line breaks, then paste once. You can change filters and search while building a selection.
-
-| Shortcut | Action |
-| --- | --- |
-| ⇧⌘V | Open or close the picker. Choose ⌃⌥V in Settings if the default conflicts with another app. |
-| Type, ↑ and ↓ | Search text, source apps and file paths, then move through results. |
-| Tab or ⇧Tab | Cycle through All, Pinned, Text, Links, Images and Files. |
-| Return or double-click | Copy a clip, or paste directly when enabled. |
-| ⌘1 through ⌘9 | Use one of the first nine results immediately. |
-| ⇧Return | Add or remove a text clip or link in a combination, then advance. |
-| ⌘Return | Always copy, even with direct paste enabled. |
-| ⌘P | Pin or unpin a clip. |
-| ⌘Delete | Remove the selected clip when the search field is empty. |
-| Escape | Dismiss a dialog, reset a selection or search, or close the panel. |
-| ⌘, | Change the shortcut, retention, excluded apps, login or paste settings. |
-
-Right-click the menu bar icon to pause, resume or quit. The keyboard icon in the picker lists shortcuts. Direct paste is off by default. If enabled, it needs Accessibility permission to send ⌘V to the previous application. If you switch apps or the clipboard changes before paste, CopyCove skips the keystroke. Some apps or keyboard layouts may require manual paste.
+</details>
 
 ## What gets saved
 
@@ -58,19 +95,19 @@ To uninstall, turn off Launch at Login and persistent history, quit CopyCove, an
 
 ## Build from source
 
-Use a Mac with Xcode 15 or later, or matching Apple Command Line Tools with Swift 5.9 or later. The app uses Apple frameworks only.
+Install Xcode 15 or later, or matching Apple Command Line Tools with Swift 5.9 or later. If needed, run `xcode-select --install` first. The app uses Apple frameworks only. Review the tagged source and installer before running them.
 
 ```sh
-git clone https://github.com/ahmedhxssam/CopyCove.git
-cd CopyCove
-swift test
-bash scripts/install.sh
+git clone --depth 1 --branch v1.1.0 https://github.com/ahmedhxssam/CopyCove.git
+cd CopyCove && bash scripts/install.sh
 ```
 
-The installer compiles for your Mac, installs to `~/Applications/CopyCove.app` and launches the app. It requires no administrator privileges and refuses to replace an existing copy. Quit and move the old app aside to reinstall. Run `bash scripts/package.sh` for both architectures, a ZIP and a SHA-256 checksum in `dist/`.
+You can also double-click **Install.command** in a trusted checkout. Both paths compile for your Mac and launch **~/Applications/CopyCove.app** without administrator privileges. Add `--no-open` to install without launching. To update, quit CopyCove and run the installer from a fresh checkout of the new release. It checks the existing app's bundle ID and signature before swapping in the validated build. It leaves **/Applications** untouched. Keep only one installed copy to avoid login-item confusion.
 
 ## Contribute
 
-Run `swift test` before opening a pull request. The tests use synthetic content, temporary directories and a private test pasteboard. For user interface changes, try keyboard navigation, a search, one combined paste, pause/resume and both light and dark appearances. Keep real clipboard data out of issue reports, screenshots and test fixtures.
+Run `swift test` and `bash scripts/test-install.sh` before opening a pull request. Set `COPYCOVE_RENDER_FIXTURES=1` for sample windows in `.build/previews/`. Test with synthetic data and a private pasteboard. Keep real clipboard data out of issue reports and screenshots. For manual testing, try both appearances, a filtered selection, a comma-separated paste, a two-field queue, cancellation and pause/resume.
+
+Run `bash scripts/package.sh` for the universal DMG, ZIP and checksums in `dist/`. See [maintainer signing instructions](docs/signing.md) for the separate Developer ID build.
 
 [MIT](LICENSE) · Created by Ahmed Mohamed
